@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from typing import NoReturn
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from langchain_core.messages import HumanMessage
 from langfuse import Langfuse
@@ -25,6 +26,14 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="AI Service", lifespan=lifespan)
+
+# Angular (localhost:4200) gọi thẳng /chat -> cần CORS. Chỉ cho đúng origin của FE.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in settings.frontend_url.split(",") if o.strip()],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 # ==========================================
 # Langfuse: khởi tạo client từ Settings

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     chatbot_backend_url: str = "http://localhost:5100"
     backend_timeout: float = 10.0          # BACKEND_TIMEOUT trong .env
 
+    # CORS: Angular gọi thẳng POST /chat từ trình duyệt
+    frontend_url: str = "http://localhost:4200"   # FRONTEND_URL trong .env
+
     # Cờ
     use_mock: bool = True
     enable_write_tools: bool = False

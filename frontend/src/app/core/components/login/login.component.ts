@@ -2,8 +2,8 @@ import { Component } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { AuthService } from '../../services/auth.service';
+import { apiErrorMessage } from '../../models/api.models';
 
 @Component({
   selector: 'app-login',
@@ -22,8 +22,7 @@ export class LoginComponent {
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
-    private readonly router: Router,
-    private readonly snackBar: MatSnackBar
+    private readonly router: Router
   ) {}
 
   submit(): void {
@@ -38,9 +37,7 @@ export class LoginComponent {
       () => this.router.navigate(['/chat']),
       (error: HttpErrorResponse) => {
         this.submitting = false;
-        this.errorMessage =
-          error.error?.message || 'Tên đăng nhập hoặc mật khẩu không đúng.';
-        this.snackBar.open(this.errorMessage, 'Đóng', { duration: 4000 });
+        this.errorMessage = apiErrorMessage(error, 'Tên đăng nhập hoặc mật khẩu không đúng.');
       }
     );
   }

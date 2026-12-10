@@ -1,31 +1,32 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 import { environment } from '../../../../environments/environment';
+import { ApiEnvelope } from '../../../core/models/api.models';
 import { ChatHistoryMessage, ChatSession } from '../chat.models';
+
+/** Phiên chat ở Chatbot Backend (5100). Chỉ đọc: tạo phiên + lưu tin do AI Service làm. */
+import { SKIP_ERROR_SNACKBAR } from '../../../core/interceptors/error.interceptor';
+
+// Khung chat tự hiển thị lỗi -> không bật snackbar trùng
+const SILENT = new HttpHeaders({ [SKIP_ERROR_SNACKBAR]: '1' });
 
 @Injectable()
 export class SessionApiService {
-  private readonly baseUrl = `${environment.eofficeUrl}/api/chat/sessions`;
+  private readonly baseUrl = `${environment.backendUrl}/api/chat/sessions`;
 
   constructor(private http: HttpClient) {}
 
-  create(title?: string): Observable<ChatSession> {
-    return this.http.post<ChatSession>(this.baseUrl, { title });
-  }
-
   list(): Observable<ChatSession[]> {
-    return this.http.get<ChatSession[]>(this.baseUrl);
+    return this.http
+      .get<ApiEnvelope<ChatSession[]>>(this.baseUrl, { headers: SILENT })
+      .pipe(map((res) => res.data || []));
   }
 
   getMessages(sessionId: number): Observable<ChatHistoryMessage[]> {
-    return this.http.get<ChatHistoryMessage[]>(`${this.baseUrl}/${sessionId}/messages`);
-  }
-
-  saveMessages(sessionId: number, userMessage: string, assistantMessage: string): Observable<unknown> {
-    return this.http.post(`${this.baseUrl}/${sessionId}/messages`, {
-      userMessage,
-      assistantMessage,
-    });
+    return this.http
+      .get<ApiEnvelope<ChatHistoryMessage[]>>(`${this.baseUrl}/${sessionId}/messages`, { headers: SILENT })
+      .pipe(map((res) => res.data || []));
   }
 }
