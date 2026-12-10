@@ -87,7 +87,7 @@ namespace EOffice.Mock.Controllers
                 || doc.DocumentRoleAccesses.Any(dra => dra.Role?.RoleCode == roleCode);
 
             if (!hasAccess)
-                return StatusCode(403, ApiResponse<object>.Fail("FORBIDDEN", "Bạn không có quyền truy cập tài liệu này."));
+                return NotFound(ApiResponse<object>.Fail("NOT_FOUND", "Không tìm thấy tài liệu.")); // sai quyền trả 404 như không tồn tại
 
             return Ok(ApiResponse<object>.Ok(new
             {
@@ -172,7 +172,7 @@ namespace EOffice.Mock.Controllers
                 .FirstOrDefaultAsync(rt => rt.TypeCode == dto.RequestTypeCode && rt.IsActive);
 
             if (requestType == null)
-                return BadRequest(ApiResponse<object>.Fail("INVALID_REQUEST_TYPE", $"Không tìm thấy loại yêu cầu '{dto.RequestTypeCode}'."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", $"Không tìm thấy loại yêu cầu '{dto.RequestTypeCode}'."));
 
             var form = new FormTemplate
             {
