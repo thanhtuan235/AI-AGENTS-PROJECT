@@ -10,7 +10,7 @@ from app.core.security import UserContext
 
 from app.llm import get_llm
 from app.graph.state import NodeState
-from app import config
+from app.config import settings
 from app.clients import get_backend_client, ToolResult
 
 # ==========================================
@@ -389,7 +389,7 @@ async def get_request_status_node(state: NodeState, config: RunnableConfig) -> D
 
 # 3. Create Request Node
 async def create_request_node(state: NodeState) -> Dict[str, Any]:
-    if not config.ENABLE_WRITE_TOOLS:
+    if not settings.enable_write_tools:
         return {
             "answer": WRITE_DISABLED_MSG,
             "messages": [AIMessage(content=WRITE_DISABLED_MSG)],
@@ -415,7 +415,7 @@ async def list_my_requests_node(state: NodeState, config: RunnableConfig) -> Dic
 
 # 6. Cancel Request Node
 async def cancel_request_node(state: NodeState) -> Dict[str, Any]:
-    if not config.ENABLE_WRITE_TOOLS:
+    if not settings.enable_write_tools:
         return {
             "answer": WRITE_DISABLED_MSG,
             "messages": [AIMessage(content=WRITE_DISABLED_MSG)],
@@ -425,4 +425,4 @@ async def cancel_request_node(state: NodeState) -> Dict[str, Any]:
 # 7. Get Workflow Steps Node
 async def get_workflow_steps_node(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
     # Phase 0 chưa có GET /api/requests/{id}/workflow-steps -> tạm dùng chi tiết đơn
-    return await get_request_status_node(config)
+    return await get_request_status_node(state, config)

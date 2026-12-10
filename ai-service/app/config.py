@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
-import os
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # ai-service/app/config.py -> parents[2] = thư mục gốc repo (nơi đặt .env chung)
@@ -26,7 +26,9 @@ class Settings(BaseSettings):
     # Langfuse
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
-    langfuse_host: str = "https://cloud.langfuse.com"
+    # Đọc LANGFUSE_HOST; chấp nhận cả LANGFUSE_BASE_URL (tên cũ trong README)
+    langfuse_host: str = Field("https://cloud.langfuse.com",
+                               validation_alias=AliasChoices("LANGFUSE_HOST", "LANGFUSE_BASE_URL"))
 
     # JWT (dùng ở A3)
     jwt_key: str = ""
@@ -35,7 +37,7 @@ class Settings(BaseSettings):
 
     # Backend (dùng ở A4)
     chatbot_backend_url: str = "http://localhost:5100"
-    http_timeout: float = 10.0
+    backend_timeout: float = 10.0          # BACKEND_TIMEOUT trong .env
 
     # Cờ
     use_mock: bool = True
@@ -45,14 +47,5 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-
-def _flag(name: str, default: str) -> bool:
-    return os.getenv(name, default).lower() in ("1", "true", "yes")
-
-CHATBOT_BACKEND_URL = os.getenv("CHATBOT_BACKEND_URL", "http://localhost:5100")   # Chatbot Backend
-BACKEND_TIMEOUT = float(os.getenv("BACKEND_TIMEOUT", "10"))
-USE_MOCK = _flag("USE_MOCK", "true")
-ENABLE_WRITE_TOOLS = _flag("ENABLE_WRITE_TOOLS", "false")
-
 
 settings = get_settings()
