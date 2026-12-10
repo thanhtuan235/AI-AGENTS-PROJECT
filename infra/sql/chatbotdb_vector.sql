@@ -65,6 +65,17 @@ ELSE
 GO
 
 /* ---------- Phần 3: Faqs.Embedding ----------
-   CHỜ B3: thêm sau khi BE tạo bảng Faqs.
-   Cột cần có: Embedding VECTOR(1024) NULL
+   Bảng Faqs do Chatbot Backend tạo bằng EF migration (B3). EF chưa map kiểu VECTOR
+   nên cột Embedding thêm ở đây. Chạy script SAU khi Chatbot Backend đã chạy migration.
+   Lưu ý: dotnet ef database drop sẽ xóa luôn KnowledgeChunks + cột này -> chạy lại script.
    ------------------------------------------------ */
+IF OBJECT_ID(N'dbo.Faqs', N'U') IS NULL
+    PRINT N'Phần 3 BỎ QUA: chưa có bảng Faqs (chạy Chatbot Backend để migrate trước)';
+ELSE IF COL_LENGTH(N'dbo.Faqs', N'Embedding') IS NULL
+BEGIN
+    ALTER TABLE dbo.Faqs ADD Embedding VECTOR(1024) NULL;   -- bge-m3 = 1024 chiều
+    PRINT N'Phần 3 OK: đã thêm Faqs.Embedding';
+END
+ELSE
+    PRINT N'Phần 3 OK: Faqs.Embedding đã có';
+GO

@@ -1,113 +1,97 @@
 # AI Service
 
-Service AI Agent sử dụng **FastAPI** + **LangChain/LangGraph**, kết nối với **Ollama** (model local) qua giao thức tương thích OpenAI API.
+FastAPI + LangGraph, gọi LLM qua Ollama (OpenAI-compatible). Nhận câu hỏi từ Angular, kiểm JWT,
+chạy graph `detect_intent → tool node → generate_answer`, gọi Chatbot Backend để đọc dữ liệu và lưu tin.
 
-## Tech Stack
+## Cấu trúc
 
-- **Python** (quản lý bằng `uv`)
-- **FastAPI** — REST API framework
-- **LangChain / LangGraph** — xây dựng agent flow
-- **Langfuse** — tracing/observability cho LLM calls
-- **Ollama** — chạy LLM local (model hiện dùng: `qwen2.5:3b`)
-
-## Cấu trúc thư mục
-    ai-service/
-    ├── app/
-    │ ├── init.py
-    │ ├── main.py # FastAPI app, định nghĩa endpoint
-    │ ├── config.py # Đọc biến môi trường từ .env
-    │ └── llm.py # Cấu hình kết nối tới Ollama qua ChatOpenAI
-    ├── .env # Biến môi trường (không commit)
-    ├── pyproject.toml
-    ├── uv.lock
-    └── README.md
-
-## Yêu cầu môi trường
-
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) đã cài đặt
-- [Ollama](https://ollama.com/) đã cài đặt và đang chạy (`ollama serve`)
-- Model đã pull sẵn, ví dụ:
-```bash
-  ollama pull qwen2.5:3b
+```
+ai-service/
+├── app/
+│   ├── main.py                 # POST /chat, GET /health, xử lý lỗi theo định dạng chung
+│   ├── config.py               # Settings (pydantic-settings), đọc .env ở gốc repo
+│   ├── llm.py                  # get_llm(): ChatOpenAI trỏ vào Ollama
+│   ├── schemas.py              # ChatRequest / ChatResponse
+│   ├── core/security.py        # Kiểm JWT HS256 -> UserContext
+│   ├── clients/
+│   │   ├── backend_client.py   # httpx gọi Chatbot Backend (forward token) -> ToolResult
+│   │   ├── mock_backend_client.py  # dữ liệu giả khi USE_MOCK=true
+│   │   └── types.py            # ToolResult{success, data, error}
+│   └── graph/                  # state, nodes, builder (MemorySaver, thread_id = user:session)
+└── tests/                      # pytest + respx, không cần .env / Backend / Ollama
 ```
 
-## Cài đặt
+## Yêu cầu
 
-```bash
-cd ai-service
-uv venv
-.venv\Scripts\activate      # Windows
-# source .venv/bin/activate # Linux/Mac
-
-uv sync
-```
+- Python 3.12–3.13, [uv](https://docs.astral.sh/uv/)
+- Ollama đang chạy, đã `ollama pull qwen2.5:3b` và `ollama pull bge-m3` (xem `infra/README.md`)
+- Chạy thật (USE_MOCK=false): eOffice Mock (5200) và Chatbot Backend (5100) đang chạy (xem `backend/README.md`)
 
 ## Cấu hình
 
-Tạo file `.env` ở thư mục gốc:
+Dùng chung file `.env` ở **gốc repo** (copy từ `.env.example`). Có thể tạo `ai-service/.env` để ghi đè riêng.
+Biến môi trường của shell ưu tiên hơn cả hai file.
 
-```env
-OLLAMA_BASE_URL=http://localhost:11434/v1
-OLLAMA_API_KEY=ollama
-OLLAMA_MODEL=qwen2.5:3b
+| Biến | Mặc định | Ghi chú |
+|---|---|---|
+| `JWT_KEY` | — | **Bắt buộc**, giống hệt khóa eOffice Mock / Chatbot Backend dùng |
+| `JWT_ISSUER` / `JWT_AUDIENCE` | `eoffice-mock` / `eoffice-chatbot` | |
+| `CHATBOT_BACKEND_URL` | `http://localhost:5100` | |
+| `BACKEND_TIMEOUT` | `10` | giây |
+| `USE_MOCK` | `true` | `false` = gọi Chatbot Backend thật |
+| `ENABLE_WRITE_TOOLS` | `false` | Phase 0 tắt tạo/hủy đơn |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | `http://localhost:11434/v1` / `qwen2.5:3b` | |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | trống / cloud | Để trống = tắt tracing |
 
-LANGFUSE_SECRET_KEY="sk-lf-c89ef21f-572a-48d6-bc57-a8e42abb18e7"
-LANGFUSE_PUBLIC_KEY="pk-lf-752e77c3-148f-46dc-ad05-9a1d700cac1c"
-LANGFUSE_BASE_URL="https://jp.cloud.langfuse.com"
-```
+Không bao giờ ghi khóa thật vào README hay file được commit.
 
-## Chạy thử kết nối Ollama
-
-```bash
-uv run python -m app.llm
-```
-
-Nếu thấy phản hồi text từ model, kết nối đã thành công.
-
-## Chạy server
+## Chạy
 
 ```bash
+cd ai-service
+uv sync
 uv run uvicorn app.main:app --reload --port 8001
 ```
 
-Server chạy tại: `http://localhost:8001`
+Swagger: http://localhost:8001/docs (nút Authorize: dán `access_token` từ `POST :5200/auth/login`).
 
-Swagger UI (test API trực tiếp trên trình duyệt): `http://localhost:8001/docs`
+## Test
 
-## API Endpoints
+```bash
+uv run pytest -q
+```
+
+`tests/conftest.py` tự đặt `JWT_KEY` giả và `USE_MOCK=true`, nên test chạy được trên máy sạch.
+
+## API
+
+Lỗi luôn có dạng `{ "success": false, "data": null, "error": { "code": "...", "message": "..." } }`,
+`code` ∈ `VALIDATION_ERROR | NOT_FOUND | PERMISSION_DENIED | UNAUTHORIZED | INTERNAL_ERROR`.
 
 ### `GET /health`
-
-Kiểm tra service còn sống.
-
-**Response:**
 ```json
-{ "status": "ok", "service": "ai-service" }
+{ "status": "ok" }
 ```
 
-### `POST /chat`
-
-Gửi tin nhắn tới LLM (qua Ollama) và nhận phản hồi.
-
-**Request body:**
+### `POST /chat` (cần `Authorization: Bearer <token>`)
 ```json
-{ "message": "Xin chào" }
+{ "message": "Danh sách đơn của tôi", "session_id": null }
 ```
-
-**Response:**
+`session_id` = `null` → tạo phiên mới qua Backend. Trả thẳng object (không bọc envelope):
 ```json
-{ "response": "Xin chào! Tôi có thể giúp gì cho bạn?" }
+{
+  "message_id": 12, "session_id": 5, "answer": "Bạn có 3 đơn: ...",
+  "intent": "list_my_requests", "router_tier": null, "sources": [], "trace_id": "..."
+}
 ```
+`router_tier` = `null` và `sources` = `[]` cho đến Phase 1–2.
 
-## Ghi chú
+## Luồng một lượt chat
 
-- Model mặc định: `qwen2.5:3b` — có thể đổi qua biến `OLLAMA_MODEL` trong `.env`.
-- Port mặc định `8001` để tránh xung đột với `backend` (.NET, port 5000/5001) và `frontend` (Angular, port 4200).
-- Không commit file `.env` (đã được `.gitignore` loại trừ).
-
-## Roadmap (giai đoạn tiếp theo)
-
-- [ ] Xây dựng LangGraph flow cho agent xử lý nghiệp vụ mock
-- [ ] Kết nối HTTP với `backend` (.NET) để trao đổi dữ liệu
-- [ ] Tích hợp Langfuse tracing đầy đủ cho các LLM call
+1. Kiểm JWT → `UserContext(user_id, role, dept_id, token)`.
+2. Chưa có phiên → `POST /api/chat/sessions`; lưu tin user qua `POST /api/chat/messages`
+   (phiên của người khác → 404, graph không chạy).
+3. Chạy graph với `config["configurable"]["user"]` — user/token **không** nằm trong state mà LLM đọc được.
+4. Tool đọc gọi `GET /api/requests`, `/api/requests/{id}`, `/api/forms/{type}`; 403/404 đều thành
+   "Không tìm thấy yêu cầu phù hợp.". Ý định tạo/hủy đơn → "chức năng chưa hỗ trợ".
+5. Lưu câu trả lời (kèm `intent`, `trace_id`) rồi trả về.

@@ -10,7 +10,7 @@ from app.core.security import UserContext
 
 from app.llm import get_llm
 from app.graph.state import NodeState
-from app import config
+from app.config import settings
 from app.clients import get_backend_client, ToolResult
 
 # ==========================================
@@ -149,6 +149,49 @@ def _rule_intent(question: str) -> Optional[Dict[str, Any]]:
 
 HISTORY_TURNS = 3   # số lượt gần nhất (user + assistant) đưa vào prompt
 
+# ---------- Câu nối "đơn thứ N" ----------
+# Model nhỏ (qwen2.5:3b) hay chọn lại list_my_requests cho câu "còn đơn thứ hai thì sao?".
+# Danh sách đơn do _template_answer sinh ra có dạng cố định "2. **#3** – ...", nên đổi
+# thứ tự -> mã đơn bằng luật, không cần LLM. Chỉ bắt "thứ N" (thứ tự trong danh sách);
+# "đơn số N" vẫn là mã đơn và để LLM xử lý như cũ.
+_ORDINALS = {"nhat": 1, "dau tien": 1, "dau": 1, "hai": 2, "nhi": 2, "ba": 3, "tu": 4,
+             "bon": 4, "nam": 5, "sau": 6, "bay": 7, "tam": 8, "chin": 9, "muoi": 10}
+_ORDINAL_RE = re.compile(
+    r"\b(?:don|yeu cau|cai)\s+(?:thu\s+(\d{1,2}|nhat|hai|nhi|ba|tu|bon|nam|sau|bay|tam|chin|muoi)"
+    r"|(dau tien|cuoi cung|cuoi))\b")
+_LIST_ITEM_RE = re.compile(r"^\s*(\d+)\.\s+\*\*#(\d+)\*\*", re.MULTILINE)
+
+
+def _last_listed_ids(state: NodeState) -> list[int]:
+    """Mã đơn theo thứ tự trong danh sách gần nhất mà bot đã trả (bỏ tin hiện tại)."""
+    for msg in reversed((state.get("messages") or [])[:-1]):
+        if isinstance(msg, AIMessage):
+            items = _LIST_ITEM_RE.findall(str(msg.content))
+            if items:
+                return [int(rid) for _, rid in sorted(items, key=lambda x: int(x[0]))]
+    return []
+
+
+def _ordinal_intent(question: str, state: NodeState) -> Optional[Dict[str, Any]]:
+    m = _ORDINAL_RE.search(_norm(question))
+    if not m:
+        return None
+    ids = _last_listed_ids(state)
+    if not ids:
+        return None                      # không có danh sách trước đó -> để LLM xử lý
+    word, edge = m.group(1), m.group(2)
+    if edge:
+        pos = len(ids) if edge.startswith("cuoi") else 1
+    else:
+        pos = int(word) if word.isdigit() else _ORDINALS[word]
+    if not 1 <= pos <= len(ids):
+        msg = f"Danh sách trước đó chỉ có {len(ids)} đơn, bạn kiểm tra lại giúp mình nhé."
+        return {"intent": "get_request_status", "tool_name": "get_request_status",
+                "tool_args": {"request_id": None},
+                "answer": msg, "messages": [AIMessage(content=msg)]}
+    return {"intent": "get_request_status", "tool_name": "get_request_status",
+            "tool_args": {"request_id": ids[pos - 1]}}
+
 
 def _history(state: NodeState) -> list[BaseMessage]:
     """Lịch sử của phiên, BỎ tin hiện tại (luôn nằm cuối), chỉ giữ vài lượt gần nhất
@@ -168,7 +211,7 @@ async def detect_intent(state: NodeState) -> Dict[str, Any]:
             "tool_args": {}
         }
     
-    rule = _rule_intent(question)
+    rule = _rule_intent(question) or _ordinal_intent(question, state)
     if rule is not None:
         return rule
 
@@ -389,7 +432,7 @@ async def get_request_status_node(state: NodeState, config: RunnableConfig) -> D
 
 # 3. Create Request Node
 async def create_request_node(state: NodeState) -> Dict[str, Any]:
-    if not config.ENABLE_WRITE_TOOLS:
+    if not settings.enable_write_tools:
         return {
             "answer": WRITE_DISABLED_MSG,
             "messages": [AIMessage(content=WRITE_DISABLED_MSG)],
@@ -415,7 +458,7 @@ async def list_my_requests_node(state: NodeState, config: RunnableConfig) -> Dic
 
 # 6. Cancel Request Node
 async def cancel_request_node(state: NodeState) -> Dict[str, Any]:
-    if not config.ENABLE_WRITE_TOOLS:
+    if not settings.enable_write_tools:
         return {
             "answer": WRITE_DISABLED_MSG,
             "messages": [AIMessage(content=WRITE_DISABLED_MSG)],
@@ -425,4 +468,4 @@ async def cancel_request_node(state: NodeState) -> Dict[str, Any]:
 # 7. Get Workflow Steps Node
 async def get_workflow_steps_node(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
     # Phase 0 chưa có GET /api/requests/{id}/workflow-steps -> tạm dùng chi tiết đơn
-    return await get_request_status_node(config)
+    return await get_request_status_node(state, config)
