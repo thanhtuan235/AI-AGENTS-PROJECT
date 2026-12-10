@@ -33,7 +33,7 @@ namespace EOffice.Mock.Controllers
             if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Password))
             {
                 return BadRequest(ApiResponse<object>.Fail(
-                    "INVALID_INPUT",
+                    "VALIDATION_ERROR",
                     "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu."));
             }
 
@@ -53,7 +53,7 @@ namespace EOffice.Mock.Controllers
             if (!user.IsActive)
             {
                 return StatusCode(403, ApiResponse<object>.Fail(
-                    "ACCOUNT_DISABLED",
+                    "PERMISSION_DENIED",
                     "Tài khoản của bạn đã bị vô hiệu hóa."));
             }
 
@@ -92,7 +92,7 @@ namespace EOffice.Mock.Controllers
                 expires_in = expireMinutes * 60,
                 user = new
                 {
-                    user_id = user.UserID,
+                    id = user.UserID,               // theo hợp đồng: user:{id, name, role, dept_id}
                     username = user.Username,
                     name = user.FullName,
                     email = user.Email,
@@ -112,7 +112,7 @@ namespace EOffice.Mock.Controllers
             if (!int.TryParse(subClaim, out var userId))
             {
                 return Unauthorized(ApiResponse<object>.Fail(
-                    "INVALID_TOKEN",
+                    "UNAUTHORIZED",
                     "Token không chứa định danh người dùng hợp lệ."));
             }
 
@@ -125,7 +125,7 @@ namespace EOffice.Mock.Controllers
             if (user == null || !user.IsActive)
             {
                 return Unauthorized(ApiResponse<object>.Fail(
-                    "USER_NOT_FOUND",
+                    "UNAUTHORIZED",
                     "Người dùng không tồn tại hoặc đã bị khóa."));
             }
 

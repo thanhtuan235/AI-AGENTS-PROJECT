@@ -3,6 +3,7 @@ using System.Text.Json;
 using eOfficeChatbot.Api.Auth;
 using eOfficeChatbot.Api.Common;
 using eOfficeChatbot.Api.Data;
+using eOfficeChatbot.Api.EOffice;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -69,6 +70,14 @@ builder.Services.AddAuthorization(o =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+
+// B5 – adapter gọi eOffice Mock (forward token người dùng)
+var eofficeUrl = cfg["EOffice:BaseUrl"] ?? cfg["EOFFICE_MOCK_URL"] ?? "http://localhost:5200";
+builder.Services.AddHttpClient<EOfficeClient>(c =>
+{
+    c.BaseAddress = new Uri(eofficeUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
 
 // 3. CORS: chỉ Angular. AI Service gọi server-to-server nên không cần CORS.
 var origins = cfg.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "http://localhost:4200" };

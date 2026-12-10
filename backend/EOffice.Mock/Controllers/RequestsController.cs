@@ -120,7 +120,7 @@ namespace EOffice.Mock.Controllers
             bool isAdmin = roleCode == "Admin";
 
             if (!isOwner && !isDeptManager && !isAdmin)
-                return StatusCode(403, ApiResponse<object>.Fail("FORBIDDEN", "Bạn không có quyền xem chi tiết yêu cầu này."));
+                return NotFound(ApiResponse<object>.Fail("NOT_FOUND", $"Không tìm thấy yêu cầu mã #{id}.")); // sai quyền trả 404 như không tồn tại
 
             var data = new
             {
@@ -202,14 +202,14 @@ namespace EOffice.Mock.Controllers
                 .FirstOrDefaultAsync(rt => rt.TypeCode == dto.RequestTypeCode && rt.IsActive);
 
             if (requestType == null)
-                return BadRequest(ApiResponse<object>.Fail("INVALID_REQUEST_TYPE", $"Loại yêu cầu '{dto.RequestTypeCode}' không tồn tại hoặc đã ngừng hỗ trợ."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", $"Loại yêu cầu '{dto.RequestTypeCode}' không tồn tại hoặc đã ngừng hỗ trợ."));
 
             var template = dto.TemplateID.HasValue
                 ? await _context.FormTemplates.FirstOrDefaultAsync(ft => ft.TemplateID == dto.TemplateID.Value && ft.RequestTypeID == requestType.RequestTypeID && ft.IsActive)
                 : await _context.FormTemplates.Where(ft => ft.RequestTypeID == requestType.RequestTypeID && ft.IsActive).OrderByDescending(ft => ft.TemplateID).FirstOrDefaultAsync();
 
             if (template == null)
-                return BadRequest(ApiResponse<object>.Fail("TEMPLATE_NOT_FOUND", "Không tìm thấy biểu mẫu khả dụng cho loại yêu cầu này."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", "Không tìm thấy biểu mẫu khả dụng cho loại yêu cầu này."));
 
             // 3. Chuẩn hóa Payload JSON & kiểm tra các trường bắt buộc từ FieldsJson
             string rawPayload;
@@ -228,12 +228,12 @@ namespace EOffice.Mock.Controllers
                 }
                 else
                 {
-                    return BadRequest(ApiResponse<object>.Fail("INVALID_PAYLOAD", "Payload phải là JSON object hoặc JSON string hợp lệ."));
+                    return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", "Payload phải là JSON object hoặc JSON string hợp lệ."));
                 }
             }
             catch
             {
-                return BadRequest(ApiResponse<object>.Fail("INVALID_PAYLOAD", "Không thể phân tích cú pháp JSON của Payload."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", "Không thể phân tích cú pháp JSON của Payload."));
             }
 
             var requiredFields = JsonSerializer.Deserialize<List<string>>(template.FieldsJson) ?? new List<string>();
@@ -247,7 +247,7 @@ namespace EOffice.Mock.Controllers
             if (missingFields.Count > 0)
             {
                 return BadRequest(ApiResponse<object>.Fail(
-                    "MISSING_REQUIRED_FIELDS",
+                    "VALIDATION_ERROR",
                     $"Thiếu thông tin bắt buộc theo biểu mẫu '{template.Title}': {string.Join(", ", missingFields)}."));
             }
 
@@ -315,10 +315,10 @@ namespace EOffice.Mock.Controllers
                 return NotFound(ApiResponse<object>.Fail("NOT_FOUND", $"Không tìm thấy yêu cầu mã #{id}."));
 
             if (request.UserID != userId)
-                return StatusCode(403, ApiResponse<object>.Fail("FORBIDDEN", "Bạn chỉ có thể hủy yêu cầu do chính mình tạo."));
+                return StatusCode(403, ApiResponse<object>.Fail("PERMISSION_DENIED", "Bạn chỉ có thể hủy yêu cầu do chính mình tạo."));
 
             if (request.CurrentStatus != "Pending")
-                return BadRequest(ApiResponse<object>.Fail("INVALID_STATUS", $"Không thể hủy đơn đang ở trạng thái '{request.CurrentStatus}'. Chỉ đơn 'Pending' mới được phép hủy."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", $"Không thể hủy đơn đang ở trạng thái '{request.CurrentStatus}'. Chỉ đơn 'Pending' mới được phép hủy."));
 
             var now = DateTime.UtcNow;
             var oldStatus = request.CurrentStatus;
@@ -368,17 +368,17 @@ namespace EOffice.Mock.Controllers
                 return NotFound(ApiResponse<object>.Fail("NOT_FOUND", $"Không tìm thấy yêu cầu mã #{id}."));
 
             if (roleCode == "Manager" && request.User?.DepartmentID != deptId)
-                return StatusCode(403, ApiResponse<object>.Fail("FORBIDDEN", "Trưởng phòng chỉ được phê duyệt yêu cầu của nhân viên thuộc phòng mình."));
+                return StatusCode(403, ApiResponse<object>.Fail("PERMISSION_DENIED", "Trưởng phòng chỉ được phê duyệt yêu cầu của nhân viên thuộc phòng mình."));
 
             if (request.CurrentStatus != "Pending")
-                return BadRequest(ApiResponse<object>.Fail("INVALID_STATUS", $"Yêu cầu đã kết thúc với trạng thái '{request.CurrentStatus}'."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", $"Yêu cầu đã kết thúc với trạng thái '{request.CurrentStatus}'."));
 
             var currentStep = request.Approvals
                 .OrderBy(a => a.StepOrder)
                 .FirstOrDefault(a => a.Status == "Pending");
 
             if (currentStep == null)
-                return BadRequest(ApiResponse<object>.Fail("NO_PENDING_STEP", "Không còn bước phê duyệt nào đang chờ xử lý."));
+                return BadRequest(ApiResponse<object>.Fail("VALIDATION_ERROR", "Không còn bước phê duyệt nào đang chờ xử lý."));
 
             var now = DateTime.UtcNow;
             currentStep.Status = dto.IsApproved ? "Approved" : "Rejected";

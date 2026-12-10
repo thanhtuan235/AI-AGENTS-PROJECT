@@ -45,6 +45,10 @@ namespace EOffice.Mock.Models
         [Required, MaxLength(50)]
         public string IndexStatus { get; set; } = "Pending"; // Pending, Indexed, Failed
 
+        /// <summary>Lý do lỗi khi IndexStatus = Failed (B6).</summary>
+        [MaxLength(1000)]
+        public string? IndexError { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public int CategoryID { get; set; }

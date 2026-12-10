@@ -1,6 +1,37 @@
-@EOffice.Mock_HostAddress = http://localhost:5003
+### eOffice Mock (5200) + Chatbot Backend (5100) – test B5
+@eoffice = http://localhost:5200
+@backend = http://localhost:5100
+@token = <dán access_token vào đây>
 
-GET {{EOffice.Mock_HostAddress}}/weatherforecast/
-Accept: application/json
+### Đăng nhập: dev1 (Employee IT), truongphong.it (Manager IT), hr1 (Employee HR), admin – mật khẩu 123456
+POST {{eoffice}}/auth/login
+Content-Type: application/json
+
+{ "username": "dev1", "password": "123456" }
+
+### Health (không cần token)
+GET {{eoffice}}/api/health
+
+### --- Gọi thẳng eOffice Mock ---
+GET {{eoffice}}/eoffice/requests
+Authorization: Bearer {{token}}
 
 ###
+GET {{eoffice}}/eoffice/requests/1
+Authorization: Bearer {{token}}
+
+###
+GET {{eoffice}}/eoffice/forms/Leave
+Authorization: Bearer {{token}}
+
+### --- Qua Chatbot Backend (AI Service gọi các route này) ---
+GET {{backend}}/api/requests?status=Pending
+Authorization: Bearer {{token}}
+
+###
+GET {{backend}}/api/requests/1
+Authorization: Bearer {{token}}
+
+###
+GET {{backend}}/api/forms/Leave
+Authorization: Bearer {{token}}
