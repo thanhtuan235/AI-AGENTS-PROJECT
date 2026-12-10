@@ -1,6 +1,6 @@
 <div class="chat-wrapper">
   <aside class="session-sidebar">
-    <button mat-raised-button color="accent" type="button" (click)="createSession()">
+    <button mat-raised-button color="accent" type="button" (click)="newChat()" [disabled]="isSending">
       <mat-icon>add</mat-icon>
       Phiên mới
     </button>
@@ -9,7 +9,8 @@
         *ngFor="let session of sessions"
         type="button"
         class="session-item"
-        [class.active]="session.id === currentSessionId"
+        [class.active]="session.session_id === currentSessionId"
+        [disabled]="isSending"
         (click)="openSession(session)">
         <mat-icon>chat_bubble_outline</mat-icon>
         <span>{{ session.title }}</span>
@@ -41,6 +42,9 @@
 
     <div class="chat-conversation">
       <div class="history-loading" *ngIf="isLoadingHistory">Đang tải lịch sử…</div>
+      <div class="history-loading" *ngIf="!isLoadingHistory && !messages.length">
+        Xin chào! Bạn có thể hỏi về quy định hành chính, xem danh sách đơn của mình hoặc xin biểu mẫu.
+      </div>
       <div
         class="chat-bubble"
         [class.user]="chat.role === 'user'"
@@ -80,8 +84,9 @@
           [(ngModel)]="message"
           (keyup.enter)="sendMessage()"
           placeholder="Nhập câu hỏi hành chính"
-          [disabled]="isSending"/>
-        <button mat-icon-button matSuffix color="primary" (click)="sendMessage()" [disabled]="isSending">
+          [disabled]="isSending || isLoadingHistory"/>
+        <button mat-icon-button matSuffix color="primary" (click)="sendMessage()"
+                [disabled]="isSending || isLoadingHistory || !message.trim()">
           <mat-icon>send</mat-icon>
         </button>
       </mat-form-field>

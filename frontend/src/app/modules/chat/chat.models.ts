@@ -1,15 +1,10 @@
-export interface ChatSession {
-  id: number;
-  title: string;
-  startTime: string;
-}
+/** Hợp đồng Phase 0 – Chatbot Backend (data trong envelope) và AI Service. */
 
-export interface ChatHistoryMessage {
-  id?: number;
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp?: string;
-  sources?: ChatSource[];
+export interface ChatSession {
+  session_id: number;
+  title: string;
+  created_at?: string;
+  updated_at: string;
 }
 
 export interface ChatSource {
@@ -18,10 +13,27 @@ export interface ChatSource {
   excerpt?: string;
 }
 
-export interface ChatApiResponse {
-  answer: string;
-  intent?: string;
-  tool_name?: string;
-  tool_args?: { [key: string]: any };
+export interface ChatHistoryMessage {
+  message_id?: number | null;
+  role: 'user' | 'assistant';
+  content: string;
+  intent?: string | null;
   sources?: ChatSource[];
+  created_at?: string;
+}
+
+/** POST {aiUrl}/chat – trả thẳng object, không bọc envelope. */
+export interface ChatApiRequest {
+  message: string;
+  session_id: number | null;
+}
+
+export interface ChatApiResponse {
+  message_id: number | null;
+  session_id: number;
+  answer: string;
+  intent: string | null;
+  router_tier: string | null;
+  sources: ChatSource[];
+  trace_id: string | null;
 }

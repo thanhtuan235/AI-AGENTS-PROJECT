@@ -39,3 +39,17 @@ def test_chat_mock(monkeypatch):
     body = r.json()
     assert body["answer"].startswith("Bạn có 2 đơn:")
     assert "#101" in body["answer"] and "#102" in body["answer"]
+
+def test_cors_cho_angular():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).options("/chat", headers={
+        "Origin": "http://localhost:4200",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type"})
+    assert r.status_code == 200
+    assert r.headers["access-control-allow-origin"] == "http://localhost:4200"
+
+    r = TestClient(app).options("/chat", headers={
+        "Origin": "http://evil.example", "Access-Control-Request-Method": "POST"})
+    assert "access-control-allow-origin" not in r.headers
