@@ -154,7 +154,8 @@ def test_cau_noi_dung_lich_su(monkeypatch):
     client, h = TestClient(app), header()
 
     sid = client.post("/chat", json={"message": "danh sách đơn của tôi"}, headers=h).json()["session_id"]
-    r = client.post("/chat", json={"message": "còn đơn thứ hai thì sao?", "session_id": sid}, headers=h)
+    # Câu nối không có "thứ N" -> vẫn do LLM quyết định, dựa trên lịch sử
+    r = client.post("/chat", json={"message": "còn cái đơn mua màn hình thì sao?", "session_id": sid}, headers=h)
 
     # Lượt 2: prompt nhận diện ý định có chứa câu trả lời lượt 1 (danh sách đánh số, có #102)
     prompt_luot_2 = "\n".join(m.content for m in llm.calls[-1])
@@ -163,3 +164,31 @@ def test_cau_noi_dung_lich_su(monkeypatch):
     # ...nên chọn đúng đơn #102
     assert r.json()["intent"] == "get_request_status"
     assert r.json()["answer"].startswith("Đơn #102")
+
+def test_don_thu_n_doi_bang_luat_khong_goi_llm(monkeypatch):
+    llm = RecordingLLM(['{"tool_name": "list_my_requests"}'])
+    monkeypatch.setattr(nodes, "get_llm", lambda temperature=0.0: llm)
+    client, h = TestClient(app), header()
+
+    sid = client.post("/chat", json={"message": "danh sách đơn của tôi"}, headers=h).json()["session_id"]
+
+    r = client.post("/chat", json={"message": "còn đơn thứ hai thì sao?", "session_id": sid}, headers=h).json()
+    assert r["intent"] == "get_request_status" and r["answer"].startswith("Đơn #102")
+
+    r = client.post("/chat", json={"message": "thế đơn đầu tiên?", "session_id": sid}, headers=h).json()
+    assert r["answer"].startswith("Đơn #101")
+
+    r = client.post("/chat", json={"message": "đơn thứ 5 thì sao", "session_id": sid}, headers=h).json()
+    assert "chỉ có 2 đơn" in r["answer"]
+
+    assert len(llm.calls) == 1          # chỉ lượt đầu gọi LLM
+
+
+def test_thu_hai_la_ngay_trong_tuan_khong_bi_bat(monkeypatch):
+    from app.graph.nodes import _ordinal_intent
+    from langchain_core.messages import AIMessage, HumanMessage
+    state = {"messages": [AIMessage(content="Bạn có 2 đơn:\n1. **#101** – A\n2. **#102** – B"),
+                          HumanMessage(content="x")]}
+    assert _ordinal_intent("thứ hai tuần sau tôi bận", state) is None
+    assert _ordinal_intent("cái thứ hai", state)["tool_args"]["request_id"] == 102
+    assert _ordinal_intent("đơn cuối cùng", state)["tool_args"]["request_id"] == 102
