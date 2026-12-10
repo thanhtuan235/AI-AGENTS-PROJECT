@@ -1,6 +1,56 @@
-@eOfficeChatbot.Api_HostAddress = http://localhost:5228
+### Test nhanh Chatbot Backend (VS Code REST Client / Rider / Visual Studio)
+### 1) Chạy eOffice Mock (5200) và Chatbot Backend (5100)
+### 2) Gọi login, copy access_token vào biến @token
 
-GET {{eOfficeChatbot.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+@backend = http://localhost:5100
+@eoffice = http://localhost:5200
+@token = <dán access_token vào đây>
+
+### Đăng nhập (eOffice Mock)
+POST {{eoffice}}/auth/login
+Content-Type: application/json
+
+{ "username": "dev1", "password": "123456" }
+
+### Health (không cần token)
+GET {{backend}}/api/health
+
+### Không token -> 401 {success:false, error:{code:"UNAUTHORIZED"}}
+GET {{backend}}/api/chat/sessions
+
+### Tạo phiên -> data.session_id
+POST {{backend}}/api/chat/sessions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "title": "Thử nghiệm" }
+
+### Danh sách phiên của tôi
+GET {{backend}}/api/chat/sessions
+Authorization: Bearer {{token}}
+
+### Lưu tin (AI Service gọi) -> data.message_id
+POST {{backend}}/api/chat/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "session_id": 1, "role": "user", "content": "Danh sách đơn của tôi" }
 
 ###
+POST {{backend}}/api/chat/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "session_id": 1, "role": "assistant", "content": "Bạn có 2 đơn...", "intent": "list_my_requests",
+  "router_tier": null, "sources": [], "trace_id": "abc123" }
+
+### Tin của phiên (phiên của người khác -> 404 NOT_FOUND)
+GET {{backend}}/api/chat/sessions/1/messages
+Authorization: Bearer {{token}}
+
+### Đánh giá câu trả lời
+POST {{backend}}/api/feedback
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "session_id": 1, "message_id": 2, "rating": 1, "comment": "Hữu ích" }
