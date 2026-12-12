@@ -137,19 +137,25 @@ export class ChatContainerComponent implements OnInit {
   }
 
   private onAnswer(question: string, res: ChatApiResponse): void {
+    const sessionId = typeof res.sessionId === 'number' ? res.sessionId : res.session_id;
+    if (typeof sessionId !== 'number') {
+      this.errorMessage = 'Phản hồi trợ lý không có mã phiên hợp lệ.';
+      return;
+    }
+
     const now = new Date().toISOString();
 
     if (this.currentSessionId === null) {
       // Phiên mới do AI Service vừa tạo
-      this.currentSessionId = res.session_id;
-      localStorage.setItem(this.storageKey, String(res.session_id));
+      this.currentSessionId = sessionId;
+      localStorage.setItem(this.storageKey, String(sessionId));
       this.sessions = [
-        { session_id: res.session_id, title: question.slice(0, 50), updated_at: now },
+        { session_id: sessionId, title: question.slice(0, 50), updated_at: now },
         ...this.sessions,
       ];
     } else {
       // Đưa phiên hiện tại lên đầu danh sách
-      const current = this.sessions.find((s) => s.session_id === res.session_id);
+      const current = this.sessions.find((s) => s.session_id === sessionId);
       if (current) {
         current.updated_at = now;
         this.sessions = [current, ...this.sessions.filter((s) => s !== current)];
@@ -157,10 +163,11 @@ export class ChatContainerComponent implements OnInit {
     }
 
     this.messages.push({
-      message_id: res.message_id,
+      message_id: res.messageId !== undefined ? res.messageId : res.message_id,
       role: 'assistant',
       content: res.answer,
       intent: res.intent,
+      citations: res.citations || [],
       sources: res.sources || [],
     });
   }
