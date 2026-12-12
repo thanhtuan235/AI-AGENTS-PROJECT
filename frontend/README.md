@@ -1,27 +1,78 @@
-# EofficeChatbotUi
+# eOffice Chatbot UI
 
-This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 9.1.13.
+Ứng dụng frontend Angular cho eOffice Chatbot.
 
-## Development server
+## Yêu cầu
 
-Run `ng serve` for a dev server. Navigate to `http://localhost:4200/`. The app will automatically reload if you change any of the source files.
+- Node.js 14.x (phiên bản dự án được khai báo trong file `.nvmrc` ở thư mục gốc).
+- npm đi kèm Node.js.
+- Các dịch vụ cần chạy trước frontend để sử dụng đầy đủ chức năng:
+  - eOffice Mock: `http://localhost:5200`
+  - Chatbot Backend: `http://localhost:5100`
+  - AI Service: `http://localhost:8001`
 
-## Code scaffolding
+## Khởi động backend trước
 
-Run `ng generate component component-name` to generate a new component. You can also use `ng generate directive|pipe|service|class|guard|interface|enum|module`.
+Trước khi chạy frontend, khởi động SQL Server/Ollama theo hướng dẫn tại [infra/README.md](../infra/README.md), sau đó chạy từng service trong terminal riêng từ thư mục gốc repository:
+
+1. eOffice Mock:
+
+   ```powershell
+   cd backend\EOffice.Mock
+   dotnet run
+   ```
+
+2. Chatbot Backend:
+
+   ```powershell
+   cd backend\eOfficeChatbot.Api
+   dotnet run
+   ```
+
+3. AI Service:
+
+   ```powershell
+   cd ai-service
+   uv sync
+   uv run uvicorn app.main:app --reload --port 8001
+   ```
+
+Xem yêu cầu chi tiết và cấu hình cho [backend](../backend/README.md) và [AI Service](../ai-service/README.md). Khi cả ba service đã khởi động thành công, tiếp tục chạy frontend bên dưới.
+
+## Cài đặt và chạy local
+
+Mở terminal tại thư mục `frontend`, sau đó chạy:
+
+```bash
+npm ci
+npm start
+```
+
+Mở [http://localhost:4200](http://localhost:4200). Ứng dụng tự tải lại khi mã nguồn thay đổi.
+
+Các URL API local được cấu hình trong `src/environments/environment.ts`. Nếu chạy backend ở host hoặc port khác, cập nhật cấu hình này trước khi chạy.
 
 ## Build
 
-Run `ng build` to build the project. The build artifacts will be stored in the `dist/` directory. Use the `--prod` flag for a production build.
+Build mặc định:
 
-## Running unit tests
+```bash
+npm run build
+```
 
-Run `ng test` to execute the unit tests via [Karma](https://karma-runner.github.io).
+Build production:
 
-## Running end-to-end tests
+```bash
+npm run build -- --prod
+```
 
-Run `ng e2e` to execute the end-to-end tests via [Protractor](http://www.protractortest.org/).
+Build artifacts nằm tại `dist/eoffice-chatbot-ui/`.
 
-## Further help
+## Kiểm thử và lint
 
-To get more help on the Angular CLI use `ng help` or go check out the [Angular CLI README](https://github.com/angular/angular-cli/blob/master/README.md).
+```bash
+npm test
+npm run lint
+```
+
+`npm test` chạy unit test bằng Karma; `npm run lint` chạy Angular CLI lint.
