@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     faq_margin: float = 0.05               # top1 hơn top2 >= margin -> "khớp chính xác một mục"
     max_message_len: int = 2000            # A1: message <= 2000 ký tự
 
+    # RAG (AI-04)
+    rag_top_k: int = 8                     # số chunk xin từ I3
+    rag_context_k: int = 4                 # số chunk đưa vào prompt sau khi xếp hạng lại
+    rag_min_score: float = 0.45            # ngưỡng căn cứ: chunk có score thấp hơn bị loại
+
     # CORS: Angular gọi thẳng POST /chat từ trình duyệt
     frontend_url: str = "http://localhost:4200"   # FRONTEND_URL trong .env
 

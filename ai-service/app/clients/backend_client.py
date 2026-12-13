@@ -76,6 +76,15 @@ class BackendClient:
         return await self._call("POST", "/internal/faq/match", token,
                                 json={"embedding": embedding, "topK": top_k})
 
+    async def search_documents(self, token: str, query: str, embedding: list[float],
+                               top_k: int = 8, filters: Optional[dict] = None) -> ToolResult:
+        """I3: 200 [{chunkId, documentId, title, version, chunkIndex, content, score, url}]
+        (hybrid vector + full-text, RRF; BE đã lọc quyền theo JWT và hiệu lực)."""
+        body = {"query": query, "embedding": embedding, "topK": top_k}
+        if filters:
+            body["filters"] = filters
+        return await self._call("POST", "/internal/tools/search-documents", token, json=body)
+
     async def save_message(self, token: str, session_id: int, sender_role: str, content: str,
                            *, intent: Optional[str] = None, router_tier: Optional[str] = None,
                            answer_status: Optional[str] = None, trace_id: Optional[str] = None,

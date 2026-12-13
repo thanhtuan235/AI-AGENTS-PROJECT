@@ -545,9 +545,11 @@ async def faq_router(state: NodeState, config: RunnableConfig) -> Dict[str, Any]
         # "Khớp chính xác một mục": chỉ 1 mục vượt ngưỡng, hoặc top1 bỏ xa top2
         if len(strong) == 1 or strong[0]["score"] - strong[1]["score"] >= settings.faq_margin:
             strong = strong[:1]
-        return {"intent": INTENT_FAQ, "router_tier": "semantic", "faq_candidates": strong}
+        return {"intent": INTENT_FAQ, "router_tier": "semantic", "faq_candidates": strong,
+                "query_embedding": embedding}
     # Chưa chắc chắn: giữ các mục trong vùng nhập nhằng để tầng 3 cân nhắc
-    return {"faq_candidates": [h for h in hits if h["score"] >= settings.faq_low_threshold]}
+    return {"faq_candidates": [h for h in hits if h["score"] >= settings.faq_low_threshold],
+            "query_embedding": embedding}
 
 
 def route_after_faq(state: NodeState) -> str:
@@ -639,9 +641,76 @@ async def refuse_node(state: NodeState) -> Dict[str, Any]:
     return _final(REFUSE_MSG, "Refused", intent=INTENT_OTHER)
 
 
-INSUFFICIENT_MSG = ("Mình chưa tìm thấy căn cứ trong tài liệu hiện có để trả lời câu hỏi này. "
+INSUFFICIENT_MSG = ("Mình chưa tìm thấy căn cứ trong các văn bản bạn được phép xem để trả lời câu hỏi này. "
                     "Bạn vui lòng liên hệ Phòng Nhân sự - Hành chính hoặc bộ phận phụ trách để được hỗ trợ.")
 
+RAG_PROMPT = """Bạn là trợ lý hành chính nội bộ của Ngân hàng TMCP Demo.
+Trả lời câu hỏi CHỈ dựa trên các đoạn tài liệu được đánh số bên dưới.
+Quy tắc:
+- Trả lời bằng tiếng Việt, ngắn gọn, giữ nguyên số liệu, mốc thời gian, tên đơn vị.
+- Mỗi câu chứa thông tin phải ghi mã nguồn ngay sau câu, dạng [1] hoặc [1][2].
+- Chỉ dùng mã có trong danh sách. Không suy diễn, không thêm thông tin ngoài tài liệu.
+- Nếu các đoạn tài liệu không đủ để trả lời, chỉ trả về đúng chuỗi: KHONG_DU_CAN_CU"""
+
+_CITE_RE = re.compile(r"\[(\d{1,2})\]")
+SNIPPET_LEN = 200
+
+
+def _select_chunks(hits: list[dict]) -> list[dict]:
+    """Kiểm ngưỡng căn cứ + xếp hạng lại đơn giản: bỏ chunk dưới ngưỡng, bỏ trùng,
+    sắp theo score (cosine) giảm dần, giữ rag_context_k chunk tốt nhất."""
+    seen, picked = set(), []
+    for h in sorted(hits, key=lambda h: h.get("score") or 0.0, reverse=True):
+        key = (h["documentId"], h["chunkIndex"])
+        if (h.get("score") or 0.0) < settings.rag_min_score or key in seen:
+            continue
+        seen.add(key)
+        picked.append(h)
+    return picked[:settings.rag_context_k]
+
+
+def _citation(label: int, chunk: dict) -> dict:
+    """Citation dùng chung A1 và C2 (contract §1)."""
+    content = " ".join(chunk["content"].split())
+    return {"label": f"[{label}]", "documentId": chunk["documentId"], "title": chunk["title"],
+            "version": chunk["version"], "chunkIndex": chunk["chunkIndex"],
+            "snippet": content[:SNIPPET_LEN] + ("…" if len(content) > SNIPPET_LEN else ""),
+            "url": chunk.get("url")}
+
+
 async def rag_node(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
-    # TODO(AI-04): gọi I3 search-documents, kiểm tra căn cứ, sinh câu trả lời kèm citations.
-    return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
+    """Nhánh 3c–5c: I3 hybrid search -> xếp hạng lại, kiểm căn cứ -> LLM trả lời có trích dẫn
+    -> kiểm mỗi mã trích dẫn trỏ tới chunk đã đưa vào ngữ cảnh."""
+    question = state["question"]
+    embedding = state.get("query_embedding") or await embed_query(question)
+    r = await get_backend_client().search_documents(_token(config), question, embedding,
+                                                    settings.rag_top_k)
+    if not r.success:
+        raise RuntimeError(f"I3 search_documents lỗi: {r.error}")   # main.py -> 500
+
+    chunks = _select_chunks(r.data or [])
+    if not chunks:
+        return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
+
+    context = "\n\n".join(f"[{i}] ({c['title']}, phiên bản {c['version']})\n{c['content']}"
+                           for i, c in enumerate(chunks, 1))
+    res = await get_llm(temperature=0.0).ainvoke([
+        SystemMessage(content=RAG_PROMPT),
+        HumanMessage(content=f"Tài liệu:\n{context}\n\nCâu hỏi: {question}")])
+    answer = (res.content or "").strip()
+    if not answer or "KHONG_DU_CAN_CU" in answer:
+        return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
+
+    # Kiểm trích dẫn: bỏ mã không trỏ tới chunk trong ngữ cảnh; không còn mã hợp lệ = không có căn cứ
+    valid = range(1, len(chunks) + 1)
+    answer = _CITE_RE.sub(lambda m: m.group(0) if int(m.group(1)) in valid else "", answer).strip()
+    labels = sorted({int(n) for n in _CITE_RE.findall(answer)})
+    answer = re.sub(r"^(\s*\[\d{1,2}\])+\s*", "", answer)
+    if not labels:
+        return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
+
+    citations = [_citation(n, chunks[n - 1]) for n in labels]
+    citation_refs = [{"chunkId": chunks[n - 1]["chunkId"], "label": f"[{n}]", "rank": n,
+                      "score": chunks[n - 1].get("score")} for n in labels]
+    return _final(answer, "Answered", intent=INTENT_RAG,
+                  citations=citations, citation_refs=citation_refs)

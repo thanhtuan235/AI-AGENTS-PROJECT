@@ -16,6 +16,7 @@ class NodeState(TypedDict, total=False):
     faq_sources: Optional[List[Dict[str, Any]]]
     citations: Optional[List[Dict[str, Any]]]       # A1: Citation[] cho FE – AI-04 điền
     citation_refs: Optional[List[Dict[str, Any]]]   # I4: [{chunkId, label, rank, score}] – AI-04 điền
+    query_embedding: Optional[List[float]]          # tầng 2 tính, RAG dùng lại (không embed 2 lần)
 
     # Luồng tool eOffice (giai đoạn sau, chưa nối vào graph ở Phase 2)
     tool_name: Optional[str]
