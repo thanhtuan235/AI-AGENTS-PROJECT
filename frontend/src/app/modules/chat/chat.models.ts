@@ -36,10 +36,10 @@ export interface ChatHistoryMessage {
   created_at?: string;
 }
 
-/** POST {aiUrl}/chat – trả thẳng object, không bọc envelope. */
+/** POST {aiUrl}/chat – A1, response bọc envelope. */
 export interface ChatApiRequest {
   message: string;
-  session_id: number | null;
+  sessionId: number | null;
 }
 
 export interface ChatApiResponse {

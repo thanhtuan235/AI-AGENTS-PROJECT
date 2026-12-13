@@ -103,6 +103,7 @@ def _new_turn(question: str) -> dict:
         "faq_sources": None,
         "citations": None,
         "citation_refs": None,
+        "query_embedding": None,
         "tool_name": None,
         "tool_args": None,
         "tool_result": None,
