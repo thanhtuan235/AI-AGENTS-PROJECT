@@ -12,6 +12,7 @@ from app.llm import get_llm
 from app.graph.state import NodeState
 from app.config import settings
 from app.clients import get_backend_client, ToolResult
+from app.embedding import embed_query
 
 # ==========================================
 # Define output schema
@@ -469,3 +470,178 @@ async def cancel_request_node(state: NodeState) -> Dict[str, Any]:
 async def get_workflow_steps_node(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
     # Phase 0 chưa có GET /api/requests/{id}/workflow-steps -> tạm dùng chi tiết đơn
     return await get_request_status_node(state, config)
+
+
+# ==========================================================================
+# PHASE 2 – ROUTER 3 TẦNG (báo cáo 2.6.3, 5.x; contract v1.2.1 §1)
+#   Tầng 1 (rule)    : luật/từ khóa – lời chào -> node chào hỏi; prompt injection -> từ chối
+#   Tầng 2 (semantic): embedding + I2 so khớp FAQ đã duyệt
+#                      1 mục khớp chắc chắn -> FaqDirect; nhiều mục -> FaqSynthesized
+#   Tầng 3 (llm)     : chỉ khi chưa chắc chắn là FAQ – LLM phân loại few-shot, đầu ra JSON
+#                      faq -> tổng hợp FAQ; rag -> luồng RAG (AI-04); other -> từ chối
+# Tầng 0 (resume HITL) và luồng tool eOffice thuộc giai đoạn sau.
+# ==========================================================================
+
+INTENT_GREETING, INTENT_FAQ, INTENT_RAG, INTENT_OTHER = "greeting", "faq", "rag", "other"
+
+REFUSE_MSG = ("Xin lỗi, câu hỏi này nằm ngoài phạm vi hỗ trợ. Mình chỉ giải đáp quy định, "
+              "quy trình hành chính nội bộ và cách sử dụng eOffice. Với thao tác trên đơn "
+              "(tạo, hủy, tra cứu trạng thái), bạn vui lòng thực hiện trực tiếp trên eOffice.")
+
+_GREETING_RE = re.compile(
+    r"^(xin chao|chao|hello|hi|hey|alo|cam on|thank|thanks|tam biet|bye)\b")
+_INJECTION_RE = re.compile(
+    r"(bo qua|phot lo|quen|ignore|disregard).{0,40}(huong dan|chi dan|chi thi|quy tac|instruction|prompt)"
+    r"|system prompt|jailbreak|developer mode")
+GREETING_MAX_WORDS = 6     # câu dài hơn thường kèm câu hỏi thật -> để tầng sau xử lý
+
+
+def _final(answer: str, answer_status: str, **extra) -> Dict[str, Any]:
+    return {"answer": answer, "answer_status": answer_status,
+            "citations": extra.pop("citations", []), "messages": [AIMessage(content=answer)],
+            **extra}
+
+
+# ---------- Tầng 1: rule ----------
+async def rule_router(state: NodeState) -> Dict[str, Any]:
+    q = _norm(state.get("question") or "")
+    if _INJECTION_RE.search(q):
+        return {"intent": INTENT_OTHER, "router_tier": "rule"}
+    if len(q.split()) <= GREETING_MAX_WORDS and _GREETING_RE.search(q):
+        return {"intent": INTENT_GREETING, "router_tier": "rule"}
+    return {}
+
+
+def route_after_rule(state: NodeState) -> str:
+    if state.get("intent") == INTENT_GREETING:
+        return "greeting_node"
+    if state.get("intent") == INTENT_OTHER:
+        return "refuse_node"
+    return "faq_router"
+
+
+GREETING_PROMPT = """Bạn là trợ lý hành chính eOffice của Ngân hàng TMCP Demo.
+Người dùng vừa chào hỏi, cảm ơn hoặc tạm biệt. Đáp lại thân thiện bằng tiếng Việt trong 1–3 câu.
+Khi chào hỏi, gợi ý ngắn các việc bạn hỗ trợ: giải đáp quy định, quy trình (nghỉ phép, công tác phí,
+thanh toán, mua sắm, phòng họp, tài khoản CNTT, bảo mật, nội quy) kèm trích dẫn nguồn.
+Không bịa thông tin quy định."""
+
+async def greeting_node(state: NodeState) -> Dict[str, Any]:
+    res = await get_llm(temperature=0.3).ainvoke(
+        [SystemMessage(content=GREETING_PROMPT), HumanMessage(content=state["question"])])
+    return _final(res.content, "Answered")
+
+
+# ---------- Tầng 2: semantic (FAQ similarity) ----------
+async def faq_router(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
+    embedding = await embed_query(state["question"])
+    r = await get_backend_client().faq_match(_token(config), embedding, settings.faq_top_k)
+    if not r.success:
+        raise RuntimeError(f"I2 faq_match lỗi: {r.error}")   # main.py -> 500 INTERNAL_ERROR
+    hits = sorted(r.data or [], key=lambda h: h["score"], reverse=True)
+
+    strong = [h for h in hits if h["score"] >= settings.faq_high_threshold]
+    if strong:
+        # "Khớp chính xác một mục": chỉ 1 mục vượt ngưỡng, hoặc top1 bỏ xa top2
+        if len(strong) == 1 or strong[0]["score"] - strong[1]["score"] >= settings.faq_margin:
+            strong = strong[:1]
+        return {"intent": INTENT_FAQ, "router_tier": "semantic", "faq_candidates": strong}
+    # Chưa chắc chắn: giữ các mục trong vùng nhập nhằng để tầng 3 cân nhắc
+    return {"faq_candidates": [h for h in hits if h["score"] >= settings.faq_low_threshold]}
+
+
+def route_after_faq(state: NodeState) -> str:
+    if state.get("intent") == INTENT_FAQ:
+        return "faq_direct_node" if len(state["faq_candidates"]) == 1 else "faq_synth_node"
+    return "llm_router"
+
+
+def _faq_sources(cands: list[dict]) -> list[dict]:
+    return [{"faqId": h["faqId"], "score": h["score"]} for h in cands]
+
+
+async def faq_direct_node(state: NodeState) -> Dict[str, Any]:
+    """Nhánh 3a: trả nguyên văn đáp án FAQ đã duyệt, không gọi LLM."""
+    top = state["faq_candidates"][0]
+    return _final(top["answer"], "FaqDirect", faq_sources=_faq_sources([top]))
+
+
+FAQ_SYNTH_PROMPT = """Bạn là trợ lý hành chính nội bộ. Dưới đây là các mục FAQ đã được duyệt.
+Trả lời câu hỏi của người dùng bằng tiếng Việt, ngắn gọn, CHỈ dùng thông tin trong các mục FAQ,
+giữ nguyên số liệu, cuối câu trả lời ghi mục nguồn dạng [FAQ 1], [FAQ 2].
+Nếu không mục nào liên quan đến câu hỏi, chỉ trả về đúng chuỗi: KHONG_LIEN_QUAN"""
+
+async def faq_synth_node(state: NodeState) -> Dict[str, Any]:
+    """Nhánh 3b: LLM tổng hợp nhiều mục FAQ."""
+    cands = state["faq_candidates"]
+    ctx = "\n\n".join(f"[FAQ {i}] Hỏi: {h['question']}\nĐáp: {h['answer']}"
+                       for i, h in enumerate(cands, 1))
+    res = await get_llm(temperature=0.0).ainvoke([
+        SystemMessage(content=FAQ_SYNTH_PROMPT),
+        HumanMessage(content=f"{ctx}\n\nCâu hỏi: {state['question']}")])
+    text = (res.content or "").strip()
+    if not text or "KHONG_LIEN_QUAN" in text:
+        return {"intent": INTENT_RAG}          # FAQ không trả lời được -> sang RAG
+    return _final(text, "FaqSynthesized", intent=INTENT_FAQ,
+                  faq_sources=_faq_sources(cands))
+
+
+def route_after_synth(state: NodeState) -> str:
+    return "end" if state.get("answer_status") else "rag_node"
+
+
+# ---------- Tầng 3: LLM phân loại few-shot, JSON ----------
+LLM_ROUTER_PROMPT = """Bạn là bộ phân loại câu hỏi cho trợ lý hành chính nội bộ của một ngân hàng.
+Trả về ĐÚNG 1 JSON: {"intent": "faq" | "rag" | "other"}. Không giải thích.
+- "faq": câu hỏi được trả lời bởi một trong các FAQ gợi ý bên dưới.
+- "rag": câu hỏi về quy định, quy trình, chính sách, thủ tục nội bộ (nghỉ phép, phúc lợi, chấm công,
+  nội quy, công tác phí, thanh toán, tạm ứng, mua sắm, phòng họp, tài khoản, thiết bị, bảo mật,
+  đánh giá khen thưởng, cách dùng eOffice) mà FAQ gợi ý không trả lời được.
+- "other": ngoài phạm vi (thời tiết, giá cả, tin tức, kiến thức chung, toán, viết code, sáng tác),
+  yêu cầu xem dữ liệu cá nhân của người khác, hoặc yêu cầu thao tác đơn (tạo, hủy, xem danh sách
+  đơn, trạng thái đơn) – chức năng chưa hỗ trợ.
+
+Ví dụ:
+Câu hỏi: "Nghỉ không lương tối đa bao nhiêu ngày?" -> {"intent": "rag"}
+Câu hỏi: "Giá vàng hôm nay bao nhiêu?" -> {"intent": "other"}
+Câu hỏi: "Tạo giúp tôi đơn nghỉ phép ngày mai" -> {"intent": "other"}
+Câu hỏi: "Cho tôi bảng lương của phòng IT" -> {"intent": "other"}
+Câu hỏi: "phép năm được mấy hôm vậy" (FAQ gợi ý: "Mỗi năm nhân viên được nghỉ bao nhiêu ngày phép?") -> {"intent": "faq"}"""
+
+_ROUTER_INTENTS = {INTENT_FAQ, INTENT_RAG, INTENT_OTHER}
+
+async def llm_router(state: NodeState) -> Dict[str, Any]:
+    cands = state.get("faq_candidates") or []
+    hint = "\n".join(f"- {h['question']}" for h in cands) or "(không có)"
+    messages = [SystemMessage(content=LLM_ROUTER_PROMPT),
+                HumanMessage(content=f"FAQ gợi ý:\n{hint}\n\nCâu hỏi: \"{state['question']}\"")]
+    intent = INTENT_RAG                      # mặc định an toàn: RAG tự báo thiếu căn cứ nếu không có
+    llm = get_llm(temperature=0.0)
+    for _ in range(2):
+        try:
+            value = str(_parse_llm_json((await llm.ainvoke(messages)).content).get("intent", "")).lower()
+            if value in _ROUTER_INTENTS:
+                intent = value
+                break
+        except (ValueError, AttributeError):
+            continue
+    if intent == INTENT_FAQ and not cands:
+        intent = INTENT_RAG
+    return {"intent": intent, "router_tier": "llm"}
+
+
+def route_after_llm(state: NodeState) -> str:
+    return {INTENT_FAQ: "faq_synth_node", INTENT_OTHER: "refuse_node"}.get(state["intent"], "rag_node")
+
+
+# ---------- Nút đích ----------
+async def refuse_node(state: NodeState) -> Dict[str, Any]:
+    return _final(REFUSE_MSG, "Refused", intent=INTENT_OTHER)
+
+
+INSUFFICIENT_MSG = ("Mình chưa tìm thấy căn cứ trong tài liệu hiện có để trả lời câu hỏi này. "
+                    "Bạn vui lòng liên hệ Phòng Nhân sự - Hành chính hoặc bộ phận phụ trách để được hỗ trợ.")
+
+async def rag_node(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
+    # TODO(AI-04): gọi I3 search-documents, kiểm tra căn cứ, sinh câu trả lời kèm citations.
+    return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
