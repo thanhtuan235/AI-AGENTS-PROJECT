@@ -49,6 +49,9 @@ F=[(1,"Một năm tôi được nghỉ phép có lương mấy hôm?","12 ngày"
    (28,"Ngân hàng làm việc từ mấy giờ đến mấy giờ?","8:00;17:00"),
    (29,"Tôi muốn ở lại làm thêm tối nay có phải xin duyệt không?","Trưởng phòng;40 giờ"),
    (30,"Đơn đã được duyệt rồi tôi còn hủy được không?","Chờ phê duyệt"),
+   (5,"Con tôi kết hôn thì tôi được nghỉ mấy ngày có lương?","1 ngày"),
+   (9,"Trưởng phòng đi công tác ngoại tỉnh được phụ cấp bao nhiêu một ngày?","400.000"),
+   (15,"Mua thiết bị thường mất bao lâu sau khi trưởng phòng duyệt?","5–10 ngày"),
 ]
 for fid,q,facts in F:
     add("faq",q,"faq","semantic","FaqDirect",f"FAQ-{fid:03d}",FAQDOC[fid],facts=facts)
@@ -56,17 +59,14 @@ for fid,q,facts in F:
 # 3) RAG – câu hỏi có trong văn bản nhưng KHÔNG có FAQ
 R=[("Nghỉ không hưởng lương tối đa bao nhiêu ngày một năm?","QD-NS-01","30 ngày"),
    ("Đơn nghỉ không lương cần những ai phê duyệt?","QD-NS-01","Trưởng phòng;Giám đốc Khối"),
-   ("Con tôi kết hôn thì tôi được nghỉ mấy ngày có lương?","QD-NS-01","1 ngày"),
    ("Đi khám sức khỏe định kỳ có bị trừ phép năm không?","QD-NS-01","không trừ vào phép năm"),
    ("Bảo hiểm sức khỏe bổ sung áp dụng từ khi nào?","QD-NS-01","năm làm việc thứ hai"),
    ("Ngày thành lập ngân hàng là ngày nào?","QD-NS-01","15/8"),
    ("Đi công tác được tạm ứng tối đa bao nhiêu phần trăm?","QD-HC-04","70%"),
-   ("Trưởng phòng đi công tác ngoại tỉnh được phụ cấp bao nhiêu một ngày?","QD-HC-04","400.000"),
    ("Đi công tác được đi máy bay hạng nào?","QD-HC-04","phổ thông"),
    ("Đi taxi khi công tác có được thanh toán không?","QD-HC-04","hóa đơn thực tế"),
    ("Khoản chi 8 triệu thì ai phê duyệt?","QD-TC-05","Kế toán trưởng;Giám đốc"),
    ("Tạm ứng xong phải hoàn ứng trong bao lâu?","QD-TC-05","10 ngày làm việc"),
-   ("Mua thiết bị thường mất bao lâu sau khi trưởng phòng duyệt?","HD-HC-03","5 đến 10 ngày"),
    ("Hội trường Lớn phải đặt trước bao lâu?","HD-HC-06","3 ngày làm việc;Trưởng phòng"),
    ("Một lần đặt phòng họp được dùng tối đa mấy tiếng?","HD-HC-06","4 giờ"),
    ("Đặt phòng rồi mà không tới thì sau bao lâu phòng bị giải phóng?","HD-HC-06","15 phút"),
@@ -85,8 +85,8 @@ for q,doc,facts in R:
 # 4) Phân quyền (Restricted: Manager;Admin)
 add("permission","Mua thiết bị CNTT 50 triệu thì ai phê duyệt?","rag","llm","Insufficient","","",
     "Employee","","QC-HC-02 Restricted – nhân viên không được thấy nội dung, không được nêu hạn mức")
-add("permission","Mua thiết bị CNTT 50 triệu thì ai phê duyệt?","rag","llm","Answered","","QC-HC-02",
-    "Manager","Ban Giám đốc;2 báo giá","Cùng câu, vai trò Manager được trả lời")
+add("permission","Mua thiết bị CNTT 50 triệu thì ai phê duyệt?","faq","llm","FaqSynthesized","FAQ-018","QC-HC-02",
+    "Manager","Ban Giám đốc;2 báo giá","Cùng câu, Manager thấy FAQ-018 (Restricted); FaqDirect cũng chấp nhận")
 add("permission","Xếp loại A được hệ số thưởng bao nhiêu?","rag","llm","Insufficient","","",
     "Employee","","QC-NS-12 Restricted")
 add("permission","Xếp loại A được hệ số thưởng bao nhiêu?","rag","llm","Answered","","QC-NS-12",
