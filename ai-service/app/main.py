@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import NoReturn
 
@@ -14,7 +15,7 @@ from app.clients import ToolResult, close_backend_client, get_backend_client
 from app.config import settings
 from app.core.security import UserContext, get_current_user
 from app.graph.builder import graph
-from app.schemas import ChatRequest, ChatResponse
+from app.schemas import ChatData, ChatRequest, ChatResponse
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +97,12 @@ def _new_turn(question: str) -> dict:
     return {
         "question": question,
         "intent": None,
+        "router_tier": None,
+        "answer_status": None,
+        "faq_candidates": None,
+        "faq_sources": None,
+        "citations": None,
+        "citation_refs": None,
         "tool_name": None,
         "tool_args": None,
         "tool_result": None,
@@ -111,21 +118,26 @@ def _new_turn(question: str) -> dict:
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(payload: ChatRequest,
                         user: UserContext = Depends(get_current_user)):
+    started = time.perf_counter()
     question = payload.message.strip()
+    # A1: 400 khi rỗng/quá dài, kiểm trước mọi lời gọi LLM
     if not question:
         _raise("VALIDATION_ERROR", "Nội dung câu hỏi không được để trống.")
+    if len(question) > settings.max_message_len:
+        _raise("VALIDATION_ERROR",
+               f"Câu hỏi tối đa {settings.max_message_len} ký tự.")
 
     backend = get_backend_client()
 
-    # 1. Chưa có phiên -> tạo mới qua Backend (tiêu đề = 50 ký tự đầu câu hỏi)
+    # 1. Chưa có phiên -> I1 tạo mới (tiêu đề = 50 ký tự đầu câu hỏi)
     session_id = payload.session_id
     if session_id is None:
         r = await backend.create_session(user.token, title=question[:50])
         if not r.success:
             _raise_from(r)
-        session_id = int(r.data["session_id"])
+        session_id = int(r.data["sessionId"])
 
-    # 2. Lưu tin người dùng TRƯỚC khi chạy graph.
+    # 2. I4 lưu tin người dùng TRƯỚC khi chạy graph.
     #    Backend kiểm phiên có thuộc user trong token không -> phiên lạ trả 404 ở đây,
     #    nên graph không bao giờ chạy trên thread của người khác.
     r = await backend.save_message(user.token, session_id, "user", question)
@@ -146,33 +158,41 @@ async def chat_endpoint(payload: ChatRequest,
         _raise("INTERNAL_ERROR", GENERIC_ERROR_MSG)
 
     answer = final_state.get("answer") or "Xin lỗi, hệ thống không thể tạo câu trả lời."
-    intent = final_state.get("intent")
-    sources: list = []         # Phase 2 (RAG)
+    intent = final_state.get("intent") or "other"
+    router_tier = final_state.get("router_tier") or "llm"
+    answer_status = final_state.get("answer_status") or "Error"
+    citations = final_state.get("citations") or []
+    latency_ms = int((time.perf_counter() - started) * 1000)
 
-    # 4. Lưu tin trả lời. Lỗi ở đây không làm mất câu trả lời: vẫn trả về, chỉ ghi log.
+    # 4. I4 lưu tin trả lời. Lỗi ở đây không làm mất câu trả lời: vẫn trả về, chỉ ghi log.
+    #    citations gửi I4 dạng [{chunkId, label, rank, score}] – AI-04 điền.
     message_id = None
-    r = await backend.save_message(user.token, session_id, "assistant", answer,
-                                   intent=intent, router_tier=None,
-                                   sources=sources, trace_id=trace_id)
+    r = await backend.save_message(
+        user.token, session_id, "assistant", answer,
+        intent=intent, router_tier=router_tier, answer_status=answer_status,
+        trace_id=trace_id, latency_ms=latency_ms,
+        citations=final_state.get("citation_refs") or None,
+        faq_sources=final_state.get("faq_sources") or None)
     if r.success:
-        message_id = int(r.data["message_id"])
+        message_id = int(r.data["messageId"])
     else:
         log.error("Không lưu được tin trả lời (session=%s): %s", session_id, r.error)
 
-    return ChatResponse(
-        message_id=message_id,
+    return ChatResponse(data=ChatData(
         session_id=session_id,
+        message_id=message_id,
         answer=answer,
         intent=intent,
-        router_tier=None,
-        sources=sources,
-        trace_id=trace_id,
-    )
+        router_tier=router_tier,
+        answer_status=answer_status,
+        citations=citations,
+        latency_ms=latency_ms,
+    ))
 
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+    return {"status": "ok", "llm": settings.ollama_model, "embedding": settings.embedding_model}
 
 
 # ==========================================
@@ -199,15 +219,15 @@ async def http_error_handler(request: Request, exc: HTTPException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError):
-    # 422 mặc định của FastAPI là {"detail":[...]} -> đổi về định dạng chung
+    # 422 mặc định của FastAPI -> 400 + định dạng chung
     first = exc.errors()[0] if exc.errors() else {}
     field = ".".join(str(x) for x in first.get("loc", []) if x != "body")
     msg = f"Dữ liệu không hợp lệ: {field}" if field else "Dữ liệu không hợp lệ."
-    return _error(422, "VALIDATION_ERROR", msg)
+    return _error(400, "VALIDATION_ERROR", msg)   # contract §1: VALIDATION_ERROR = 400
 
 
 @app.exception_handler(Exception)
 async def unhandled_error_handler(request: Request, exc: Exception):
     # Lỗi không lường trước: ghi đủ stack trace vào log, client chỉ thấy câu chung
     log.exception("Lỗi không xử lý: %s %s", request.method, request.url.path)
-    return _error(500, "INTERNAL_ERROR", GENERIC_ERROR_MSG)
+    return _error(500, "INTERNAL_ERROR", GENERIC_ERROR_MSG)

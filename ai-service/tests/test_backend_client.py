@@ -46,16 +46,47 @@ async def test_timeout(client):
 
 @respx.mock
 async def test_500_khong_lo_chi_tiet(client):
-    respx.post(f"{BASE}/api/chat/messages").mock(
+    respx.post(f"{BASE}/internal/messages").mock(
         return_value=httpx.Response(500, text="SqlException at line 42"))
     r = await client.save_message(TOKEN, 1, "user", "hi")
     assert r.error.code == "INTERNAL_ERROR" and "Sql" not in r.error.message
 
 @respx.mock
-async def test_create_session_va_save_message(client):
-    respx.post(f"{BASE}/api/chat/sessions").mock(return_value=httpx.Response(
-        200, json={"success": True, "data": {"session_id": 7}, "error": None}))
-    respx.post(f"{BASE}/api/chat/messages").mock(return_value=httpx.Response(
-        200, json={"success": True, "data": {"message_id": 99}, "error": None}))
-    assert (await client.create_session(TOKEN)).data == {"session_id": 7}
-    assert (await client.save_message(TOKEN, 7, "assistant", "ok")).data == {"message_id": 99}
+async def test_i1_i4_dung_internal_service_key_va_camelcase():
+    c = BackendClient(BASE, service_key="svc-key")
+    s = respx.post(f"{BASE}/internal/sessions").mock(return_value=httpx.Response(
+        201, json={"success": True, "data": {"sessionId": 7, "threadId": "t7"}, "error": None}))
+    m = respx.post(f"{BASE}/internal/messages").mock(return_value=httpx.Response(
+        201, json={"success": True, "data": {"messageId": 99}, "error": None}))
+
+    assert (await c.create_session(TOKEN, "tiêu đề")).data == {"sessionId": 7, "threadId": "t7"}
+    r = await c.save_message(TOKEN, 7, "assistant", "ok", intent="faq", router_tier="semantic",
+                             answer_status="FaqDirect", latency_ms=120,
+                             faq_sources=[{"faqId": 1, "score": 0.9}])
+    assert r.data == {"messageId": 99}
+
+    req = m.calls.last.request
+    assert req.headers["X-Service-Key"] == "svc-key"
+    assert req.headers["Authorization"] == f"Bearer {TOKEN}"
+    import json
+    body = json.loads(req.content)
+    assert body == {"sessionId": 7, "senderRole": "assistant", "content": "ok", "intent": "faq",
+                    "routerTier": "semantic", "answerStatus": "FaqDirect", "latencyMs": 120,
+                    "faqSources": [{"faqId": 1, "score": 0.9}]}
+    assert s.calls.last.request.headers["X-Service-Key"] == "svc-key"
+    await c.aclose()
+
+@respx.mock
+async def test_i2_faq_match(client):
+    route = respx.post(f"{BASE}/internal/faq/match").mock(return_value=httpx.Response(
+        200, json={"success": True, "data": [{"faqId": 1, "question": "q", "answer": "a",
+                                               "score": 0.91}], "error": None}))
+    r = await client.faq_match(TOKEN, [0.1, 0.2], 3)
+    assert r.data[0]["faqId"] == 1
+    import json
+    assert json.loads(route.calls.last.request.content) == {"embedding": [0.1, 0.2], "topK": 3}
+
+@respx.mock
+async def test_i4_404_phien_khong_thuoc_nguoi_dung(client):
+    respx.post(f"{BASE}/internal/messages").mock(return_value=httpx.Response(404))
+    assert (await client.save_message(TOKEN, 5, "user", "hi")).error.code == "NOT_FOUND"

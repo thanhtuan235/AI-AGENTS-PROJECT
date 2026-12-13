@@ -14,12 +14,14 @@ class Settings(BaseSettings):
         env_file=(ROOT_ENV, LOCAL_ENV),  # file sau ghi đè file trước
         env_file_encoding="utf-8",
         extra="ignore",                  # .env chung có biến của .NET → bỏ qua
+        str_strip_whitespace=True,       # SERVICE_KEY có thể dính dấu cách cuối dòng
     )
 
     # Ollama
     ollama_base_url: str = "http://localhost:11434/v1"
     ollama_api_key: str = "ollama"
     ollama_model: str = "qwen2.5:3b"
+    embedding_base_url: str = "http://localhost:11434"   # EMBEDDING_BASE_URL (API gốc của Ollama)
     embedding_model: str = "bge-m3"
     embedding_dim: int = 1024
 
@@ -38,6 +40,14 @@ class Settings(BaseSettings):
     # Backend (dùng ở A4)
     chatbot_backend_url: str = "http://localhost:5100"
     backend_timeout: float = 10.0          # BACKEND_TIMEOUT trong .env
+    service_key: str = ""                  # SERVICE_KEY: header X-Service-Key khi gọi /internal/*
+
+    # Router (contract §4.2: ngưỡng, top-k đọc từ .env ở Phase 2)
+    faq_top_k: int = 3
+    faq_high_threshold: float = 0.85       # >= : chắc chắn là FAQ (tầng 2 tự quyết)
+    faq_low_threshold: float = 0.70        # [low, high): vùng nhập nhằng -> tầng 3 (LLM)
+    faq_margin: float = 0.05               # top1 hơn top2 >= margin -> "khớp chính xác một mục"
+    max_message_len: int = 2000            # A1: message <= 2000 ký tự
 
     # CORS: Angular gọi thẳng POST /chat từ trình duyệt
     frontend_url: str = "http://localhost:4200"   # FRONTEND_URL trong .env
