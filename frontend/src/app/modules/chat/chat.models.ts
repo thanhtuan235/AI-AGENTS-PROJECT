@@ -13,27 +13,47 @@ export interface ChatSource {
   excerpt?: string;
 }
 
+/** Citation dùng chung cho response A1 và lịch sử C2. */
+export interface ChatCitation {
+  label: string;
+  documentId: number;
+  title: string;
+  version: string;
+  chunkIndex: number;
+  snippet: string;
+  url: string;
+}
+
 export interface ChatHistoryMessage {
   message_id?: number | null;
-  role: 'user' | 'assistant';
+  role?: 'user' | 'assistant';
+  senderRole?: 'user' | 'assistant';
   content: string;
   intent?: string | null;
+  answerStatus?: string | null;
+  citations?: ChatCitation[];
   sources?: ChatSource[];
   created_at?: string;
 }
 
-/** POST {aiUrl}/chat – trả thẳng object, không bọc envelope. */
+/** POST {aiUrl}/chat – A1, response bọc envelope. */
 export interface ChatApiRequest {
   message: string;
-  session_id: number | null;
+  sessionId: number | null;
 }
 
 export interface ChatApiResponse {
-  message_id: number | null;
-  session_id: number;
+  messageId?: number | null;
+  sessionId?: number;
+  message_id?: number | null;
+  session_id?: number;
   answer: string;
   intent: string | null;
-  router_tier: string | null;
-  sources: ChatSource[];
-  trace_id: string | null;
+  routerTier?: string | null;
+  router_tier?: string | null;
+  answerStatus?: string | null;
+  citations?: ChatCitation[];
+  latencyMs?: number;
+  sources?: ChatSource[];
+  trace_id?: string | null;
 }

@@ -1,9 +1,10 @@
 <div class="chat-wrapper">
   <aside class="session-sidebar">
-    <button mat-raised-button color="accent" type="button" (click)="newChat()" [disabled]="isSending">
+    <button mat-raised-button color="primary" type="button" (click)="newChat()" [disabled]="isSending">
       <mat-icon>add</mat-icon>
       Phiên mới
     </button>
+    <h3 class="sidebar-heading">Các phiên gần đây</h3>
     <div class="session-list">
       <button
         *ngFor="let session of sessions"
@@ -47,22 +48,43 @@
       </div>
       <div
         class="chat-bubble"
-        [class.user]="chat.role === 'user'"
-        [class.bot]="chat.role === 'assistant'"
+        [class.user]="chat.role === 'user' || chat.senderRole === 'user'"
+        [class.bot]="chat.role === 'assistant' || chat.senderRole === 'assistant'"
         *ngFor="let chat of messages">
-        <div class="avatar" *ngIf="chat.role === 'assistant'">
+        <div class="avatar" *ngIf="chat.role === 'assistant' || chat.senderRole === 'assistant'">
           <mat-icon>smart_toy</mat-icon>
         </div>
         <div class="bubble-content">
           <markdown [data]="chat.content"></markdown>
-          <div class="sources" *ngIf="chat.sources?.length">
+          <section class="citations" *ngIf="chat.citations?.length" aria-label="Trích dẫn">
+            <div class="citations-heading">
+              <mat-icon>menu_book</mat-icon>
+              <span>Nguồn tham khảo</span>
+            </div>
+            <article class="citation-card" *ngFor="let citation of chat.citations">
+              <a
+                *ngIf="citation.url; else citationTitle"
+                class="citation-link"
+                [href]="citation.url"
+                target="_blank"
+                rel="noopener noreferrer">
+                {{ citation.title }}
+              </a>
+              <ng-template #citationTitle>
+                <span class="citation-link">{{ citation.title }}</span>
+              </ng-template>
+              <div class="citation-version" *ngIf="citation.version">Phiên bản {{ citation.version }}</div>
+              <p class="citation-snippet">{{ citation.snippet }}</p>
+            </article>
+          </section>
+          <div class="sources" *ngIf="!chat.citations?.length && chat.sources?.length">
             <div class="sources-title">Nguồn tham khảo</div>
-            <a *ngFor="let source of chat.sources" [href]="source.url || '#'" target="_blank">
+            <a *ngFor="let source of chat.sources" [href]="source.url || '#'" target="_blank" rel="noopener noreferrer">
               {{ source.title }}
             </a>
           </div>
         </div>
-        <div class="avatar" *ngIf="chat.role === 'user'">
+        <div class="avatar" *ngIf="chat.role === 'user' || chat.senderRole === 'user'">
           <mat-icon>person</mat-icon>
         </div>
       </div>

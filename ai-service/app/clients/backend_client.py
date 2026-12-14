@@ -7,9 +7,11 @@ log = logging.getLogger(__name__)
 
 
 class BackendClient:
-    def __init__(self, base_url: str, timeout: float = 10.0,
+    def __init__(self, base_url: str, timeout: float = 10.0, service_key: str = "",
                  transport: Optional[httpx.AsyncBaseTransport] = None):
-        self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport)
+        # /internal/* cần X-Service-Key; API hội thoại (I1–I4) kèm thêm JWT người dùng (contract §1)
+        self._http = httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport,
+                                       headers={"X-Service-Key": service_key})
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -64,18 +66,37 @@ class BackendClient:
     async def get_form(self, token: str, form_type: str) -> ToolResult:
         return await self._call("GET", f"/api/forms/{form_type}", token)
 
-    # ---------- 2 hàm phiên chat (A5 dùng) ----------
+    # ---------- API nội bộ hội thoại (contract §4.2) ----------
     async def create_session(self, token: str, title: Optional[str] = None) -> ToolResult:
-        return await self._call("POST", "/api/chat/sessions", token, json={"title": title})
+        """I1: 201 {sessionId, threadId}."""
+        return await self._call("POST", "/internal/sessions", token, json={"title": title})
 
-    async def save_message(self, token: str, session_id: int, role: str, content: str,
-                           intent: Optional[str] = None, router_tier: Optional[str] = None,
-                           sources: Optional[list] = None, trace_id: Optional[str] = None) -> ToolResult:
-        return await self._call("POST", "/api/chat/messages", token, json={
-            "session_id": session_id, "role": role, "content": content,
-            "intent": intent, "router_tier": router_tier,
-            "sources": sources or [], "trace_id": trace_id,
-        })
+    async def faq_match(self, token: str, embedding: list[float], top_k: int = 3) -> ToolResult:
+        """I2: 200 [{faqId, question, answer, score}] giảm dần theo score."""
+        return await self._call("POST", "/internal/faq/match", token,
+                                json={"embedding": embedding, "topK": top_k})
+
+    async def search_documents(self, token: str, query: str, embedding: list[float],
+                               top_k: int = 8, filters: Optional[dict] = None) -> ToolResult:
+        """I3: 200 [{chunkId, documentId, title, version, chunkIndex, content, score, url}]
+        (hybrid vector + full-text, RRF; BE đã lọc quyền theo JWT và hiệu lực)."""
+        body = {"query": query, "embedding": embedding, "topK": top_k}
+        if filters:
+            body["filters"] = filters
+        return await self._call("POST", "/internal/tools/search-documents", token, json=body)
+
+    async def save_message(self, token: str, session_id: int, sender_role: str, content: str,
+                           *, intent: Optional[str] = None, router_tier: Optional[str] = None,
+                           answer_status: Optional[str] = None, trace_id: Optional[str] = None,
+                           latency_ms: Optional[int] = None, citations: Optional[list] = None,
+                           faq_sources: Optional[list] = None) -> ToolResult:
+        """I4: 201 {messageId}; 404 nếu phiên không thuộc người dùng."""
+        body = {"sessionId": session_id, "senderRole": sender_role, "content": content,
+                "intent": intent, "routerTier": router_tier, "answerStatus": answer_status,
+                "traceId": trace_id, "latencyMs": latency_ms,
+                "citations": citations, "faqSources": faq_sources}
+        return await self._call("POST", "/internal/messages", token,
+                                json={k: v for k, v in body.items() if v is not None})
 
 
 def _error_message(r: httpx.Response) -> Optional[str]:
@@ -83,4 +104,4 @@ def _error_message(r: httpx.Response) -> Optional[str]:
         b = r.json()
         return (b.get("error") or {}).get("message") or b.get("message")
     except Exception:
-        return None
+        return None
