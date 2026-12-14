@@ -118,6 +118,23 @@ builder.Services.AddSwaggerGen(c =>
             Array.Empty<string>()
         }
     });
+    c.AddSecurityDefinition("ServiceKey", new OpenApiSecurityScheme
+    {
+        Name = "X-Service-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "Khóa dịch vụ nội bộ (SERVICE_KEY trong .env)"
+    });
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "ServiceKey" }
+            },
+            Array.Empty<string>()
+        }
+    });
 });
 
 var app = builder.Build();
@@ -125,7 +142,9 @@ var app = builder.Build();
 // 6. Migration + seed dữ liệu mẫu khi khởi động
 using (var scope = app.Services.CreateScope())
 {
-    DbSeeder.Seed(scope.ServiceProvider.GetRequiredService<EOfficeMockDbContext>());
+    var db = scope.ServiceProvider.GetRequiredService<EOfficeMockDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbSeeder");
+    DbSeeder.Seed(db, app.Configuration, logger);
 }
 
 app.UseMiddleware<ExceptionMiddleware>();
