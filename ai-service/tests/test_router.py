@@ -86,19 +86,43 @@ def test_cau_hoi_quy_dinh_khong_co_faq_sang_rag(monkeypatch):
     assert d["answerStatus"] == "Insufficient"          # placeholder tới AI-04
 
 
-def test_vung_nhap_nhang_llm_chon_faq_thi_tong_hop(monkeypatch):
-    fake_faq(monkeypatch, [faq_hit(1, 0.78)])
-    llm = fake_llm(monkeypatch, ['{"intent": "faq"}', "Bạn có 12 ngày phép [FAQ 1]"])
+def test_vung_nhap_nhang_llm_xac_minh_va_tong_hop_faq(monkeypatch):
+    fake_faq(monkeypatch, [faq_hit(1, 0.78, "Đáp án gốc 1."), faq_hit(2, 0.74, "Đáp án gốc 2.")])
+    llm = fake_llm(monkeypatch, ["Phép năm không tăng [FAQ 1]"])   # LLM viết lại sai
     d = chat("phép năm được mấy hôm vậy").json()["data"]
+    # 1 mục được xác nhận -> trả nguyên văn đáp án đã duyệt, không dùng câu LLM viết lại
+    assert (d["intent"], d["routerTier"], d["answerStatus"]) == ("faq", "llm", "FaqDirect")
+    assert d["answer"] == "Đáp án gốc 1."
+    assert "Câu hỏi FAQ 1" in llm.calls[0][-1].content and len(llm.calls) == 1
+
+
+def test_vung_nhap_nhang_nhieu_muc_thi_tong_hop(monkeypatch):
+    fake_faq(monkeypatch, [faq_hit(1, 0.80), faq_hit(2, 0.76)])
+    fake_llm(monkeypatch, ["Mỗi lượt tối đa 4 giờ và phải hủy trước 30 phút [FAQ 1][FAQ 2]"])
+    d = chat("đặt phòng họp được bao lâu, hủy thế nào").json()["data"]
     assert (d["intent"], d["routerTier"], d["answerStatus"]) == ("faq", "llm", "FaqSynthesized")
-    assert "Câu hỏi FAQ 1" in llm.calls[0][-1].content     # tầng 3 thấy FAQ gợi ý
 
 
-def test_tong_hop_faq_khong_lien_quan_thi_sang_rag(monkeypatch):
+@pytest.mark.parametrize("reply", ["KHONG_LIEN_QUAN", "KHONG_LIQUAN", "Không liên quan."])
+def test_vung_nhap_nhang_faq_khong_lien_quan_thi_sang_rag(monkeypatch, reply):
     fake_faq(monkeypatch, [faq_hit(1, 0.75)])
-    fake_llm(monkeypatch, ['{"intent": "faq"}', "KHONG_LIEN_QUAN"])
+    fake_llm(monkeypatch, [reply])
     d = chat("abc").json()["data"]
-    assert (d["intent"], d["answerStatus"]) == ("rag", "Insufficient")
+    assert (d["intent"], d["routerTier"], d["answerStatus"]) == ("rag", "llm", "Insufficient")
+
+
+def test_tong_hop_chi_tra_ma_faq_thi_dung_nguyen_van(monkeypatch):
+    fake_faq(monkeypatch, [faq_hit(1, 0.90, "Đáp án một."), faq_hit(3, 0.88, "Đáp án ba.")])
+    fake_llm(monkeypatch, ["[FAQ 2]"])
+    d = chat("x y z").json()["data"]
+    assert (d["intent"], d["routerTier"], d["answerStatus"]) == ("faq", "semantic", "FaqDirect")
+    assert d["answer"] == "Đáp án ba."
+
+
+def test_tong_hop_cut_khong_ma_thi_sang_rag(monkeypatch):
+    fake_faq(monkeypatch, [faq_hit(1, 0.80)])
+    fake_llm(monkeypatch, ["Có."])
+    assert chat("x y z").json()["data"]["intent"] == "rag"
 
 
 def test_llm_tra_json_hong_mac_dinh_rag(monkeypatch):
@@ -108,9 +132,9 @@ def test_llm_tra_json_hong_mac_dinh_rag(monkeypatch):
     assert (d["intent"], d["routerTier"]) == ("rag", "llm")
 
 
-def test_llm_chon_faq_khi_khong_co_ung_vien_thi_sang_rag(monkeypatch):
+def test_tang_3_khong_con_nhan_faq_mac_dinh_rag(monkeypatch):
     fake_faq(monkeypatch, [faq_hit(1, 0.30)])
-    fake_llm(monkeypatch, ['{"intent": "faq"}'])
+    fake_llm(monkeypatch, ['{"intent": "faq"}', '{"intent": "faq"}'])   # nhãn lạ -> thử lại -> rag
     assert chat("câu gì đó").json()["data"]["intent"] == "rag"
 
 

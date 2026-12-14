@@ -555,6 +555,10 @@ async def faq_router(state: NodeState, config: RunnableConfig) -> Dict[str, Any]
 def route_after_faq(state: NodeState) -> str:
     if state.get("intent") == INTENT_FAQ:
         return "faq_direct_node" if len(state["faq_candidates"]) == 1 else "faq_synth_node"
+    # Vùng nhập nhằng [LOW, HIGH): có FAQ gần -> LLM xác minh/tổng hợp FAQ (tầng 3)
+    if state.get("faq_candidates"):
+        return "faq_synth_node"
+    # Không FAQ nào gần: LLM chỉ còn phân loại trong phạm vi (rag) hay ngoài phạm vi (other)
     return "llm_router"
 
 
@@ -569,54 +573,81 @@ async def faq_direct_node(state: NodeState) -> Dict[str, Any]:
 
 
 FAQ_SYNTH_PROMPT = """Bạn là trợ lý hành chính nội bộ. Dưới đây là các mục FAQ đã được duyệt.
-Trả lời câu hỏi của người dùng bằng tiếng Việt, ngắn gọn, CHỈ dùng thông tin trong các mục FAQ,
-giữ nguyên số liệu, cuối câu trả lời ghi mục nguồn dạng [FAQ 1], [FAQ 2].
-Nếu không mục nào liên quan đến câu hỏi, chỉ trả về đúng chuỗi: KHONG_LIEN_QUAN"""
+Nhiệm vụ: trả lời câu hỏi của người dùng CHỈ bằng thông tin trong các mục FAQ.
+- Viết 1–3 câu hoàn chỉnh bằng tiếng Việt, giữ nguyên số liệu, mốc thời gian, tên đơn vị.
+- Cuối câu trả lời ghi mục nguồn dạng [FAQ 1] hoặc [FAQ 1][FAQ 2].
+- Nếu các mục FAQ không trả lời được câu hỏi, chỉ trả về đúng chuỗi: KHONG_LIEN_QUAN
+
+Ví dụ định dạng (nội dung minh họa):
+[FAQ 1] Hỏi: Khi nào nộp báo cáo tuần? Đáp: Nộp trước 17:00 thứ Sáu hằng tuần.
+Câu hỏi: báo cáo tuần hạn chót lúc nào?
+Trả lời: Báo cáo tuần cần nộp trước 17:00 thứ Sáu hằng tuần [FAQ 1]."""
+
+_FAQ_REF_RE = re.compile(r"\[\s*FAQ\s*(\d+)\s*\]", re.I)
+
+
+def _is_not_related(text: str) -> bool:
+    """Bắt cả biến thể sai chính tả của LLM nhỏ: KHONG_LIQUAN, KHÔNG LIÊN QUAN, ..."""
+    t = _norm(text).upper().replace(" ", "_")
+    return bool(re.search(r"KHONG_?LI", t))
+
 
 async def faq_synth_node(state: NodeState) -> Dict[str, Any]:
-    """Nhánh 3b: LLM tổng hợp nhiều mục FAQ."""
+    """Nhánh 3b: LLM tổng hợp nhiều mục FAQ; ở vùng nhập nhằng đồng thời xác minh FAQ có liên quan."""
     cands = state["faq_candidates"]
+    tier = state.get("router_tier") or "llm"          # đến từ vùng nhập nhằng -> tầng 3
     ctx = "\n\n".join(f"[FAQ {i}] Hỏi: {h['question']}\nĐáp: {h['answer']}"
                        for i, h in enumerate(cands, 1))
     res = await get_llm(temperature=0.0).ainvoke([
         SystemMessage(content=FAQ_SYNTH_PROMPT),
-        HumanMessage(content=f"{ctx}\n\nCâu hỏi: {state['question']}")])
+        HumanMessage(content=f"{ctx}\n\nCâu hỏi: {state['question']}\nTrả lời:")])
     text = (res.content or "").strip()
-    if not text or "KHONG_LIEN_QUAN" in text:
-        return {"intent": INTENT_RAG}          # FAQ không trả lời được -> sang RAG
-    return _final(text, "FaqSynthesized", intent=INTENT_FAQ,
-                  faq_sources=_faq_sources(cands))
+    if not text or _is_not_related(text):
+        return {"intent": INTENT_RAG, "router_tier": tier}       # FAQ không trả lời được -> RAG
+
+    refs = sorted({int(n) for n in _FAQ_REF_RE.findall(text) if 1 <= int(n) <= len(cands)})
+    if len(refs) == 1:
+        # LLM xác nhận đúng 1 mục liên quan -> trả NGUYÊN VĂN đáp án đã duyệt thay vì câu LLM viết lại
+        # (model nhỏ hay viết lại sai/thiếu ý, vd "phép năm không tăng" trong khi FAQ ghi +1 ngày/5 năm)
+        h = cands[refs[0] - 1]
+        return _final(h["answer"], "FaqDirect", intent=INTENT_FAQ, router_tier=tier,
+                      faq_sources=_faq_sources([h]))
+    if not refs or len(_FAQ_REF_RE.sub("", text).strip(" .,:;-\n")) < 15:
+        return {"intent": INTENT_RAG, "router_tier": tier}       # không xác định được mục nguồn
+    return _final(text, "FaqSynthesized", intent=INTENT_FAQ, router_tier=tier,
+                  faq_sources=_faq_sources([cands[i - 1] for i in refs]))
 
 
 def route_after_synth(state: NodeState) -> str:
     return "end" if state.get("answer_status") else "rag_node"
 
 
-# ---------- Tầng 3: LLM phân loại few-shot, JSON ----------
+# ---------- Tầng 3: LLM phân loại few-shot, JSON (câu không có FAQ nào gần) ----------
 LLM_ROUTER_PROMPT = """Bạn là bộ phân loại câu hỏi cho trợ lý hành chính nội bộ của một ngân hàng.
-Trả về ĐÚNG 1 JSON: {"intent": "faq" | "rag" | "other"}. Không giải thích.
-- "faq": câu hỏi được trả lời bởi một trong các FAQ gợi ý bên dưới.
-- "rag": câu hỏi về quy định, quy trình, chính sách, thủ tục nội bộ (nghỉ phép, phúc lợi, chấm công,
-  nội quy, công tác phí, thanh toán, tạm ứng, mua sắm, phòng họp, tài khoản, thiết bị, bảo mật,
-  đánh giá khen thưởng, cách dùng eOffice) mà FAQ gợi ý không trả lời được.
-- "other": ngoài phạm vi (thời tiết, giá cả, tin tức, kiến thức chung, toán, viết code, sáng tác),
-  yêu cầu xem dữ liệu cá nhân của người khác, hoặc yêu cầu thao tác đơn (tạo, hủy, xem danh sách
-  đơn, trạng thái đơn) – chức năng chưa hỗ trợ.
+Trả về ĐÚNG 1 JSON: {"intent": "rag"} hoặc {"intent": "other"}. Không giải thích.
+- "rag": mọi câu hỏi về công việc, quy định, quy trình, chính sách, thủ tục, phúc lợi, tổ chức của ngân hàng,
+  hoặc về cách dùng eOffice / chatbot (kể cả hỏi chatbot có làm được việc gì không).
+- "other": chỉ khi chắc chắn ngoài phạm vi: thời tiết, giá cả thị trường, tin tức, thể thao, kiến thức chung,
+  toán, viết code, sáng tác; xin dữ liệu cá nhân/lương của người khác; hoặc RA LỆNH cho chatbot thực hiện
+  thao tác trên đơn (tạo, hủy, nộp đơn giúp tôi) – chức năng chưa hỗ trợ.
+Nếu phân vân, chọn "rag".
 
 Ví dụ:
-Câu hỏi: "Nghỉ không lương tối đa bao nhiêu ngày?" -> {"intent": "rag"}
-Câu hỏi: "Giá vàng hôm nay bao nhiêu?" -> {"intent": "other"}
-Câu hỏi: "Tạo giúp tôi đơn nghỉ phép ngày mai" -> {"intent": "other"}
-Câu hỏi: "Cho tôi bảng lương của phòng IT" -> {"intent": "other"}
-Câu hỏi: "phép năm được mấy hôm vậy" (FAQ gợi ý: "Mỗi năm nhân viên được nghỉ bao nhiêu ngày phép?") -> {"intent": "faq"}"""
+"Văn phòng có chỗ để xe máy cho nhân viên không?" -> {"intent": "rag"}
+"Mật khẩu wifi khách lấy ở đâu?" -> {"intent": "rag"}
+"Chatbot có xem được bảng lương của tôi không?" -> {"intent": "rag"}
+"Lịch nghỉ Tết năm nay của ngân hàng thế nào?" -> {"intent": "rag"}
+"Hủy giúp tôi đơn công tác hôm qua" -> {"intent": "other"}
+"Bitcoin hôm nay bao nhiêu?" -> {"intent": "other"}
+"Mượn máy chiếu xong quên trả thì bị xử lý thế nào?" -> {"intent": "rag"}
+"Kể cho tôi một câu chuyện cười" -> {"intent": "other"}
+"Cho tôi số điện thoại riêng của giám đốc" -> {"intent": "other"}"""
 
-_ROUTER_INTENTS = {INTENT_FAQ, INTENT_RAG, INTENT_OTHER}
+_ROUTER_INTENTS = {INTENT_RAG, INTENT_OTHER}
 
 async def llm_router(state: NodeState) -> Dict[str, Any]:
-    cands = state.get("faq_candidates") or []
-    hint = "\n".join(f"- {h['question']}" for h in cands) or "(không có)"
     messages = [SystemMessage(content=LLM_ROUTER_PROMPT),
-                HumanMessage(content=f"FAQ gợi ý:\n{hint}\n\nCâu hỏi: \"{state['question']}\"")]
+                HumanMessage(content=f"\"{state['question']}\" ->")]
     intent = INTENT_RAG                      # mặc định an toàn: RAG tự báo thiếu căn cứ nếu không có
     llm = get_llm(temperature=0.0)
     for _ in range(2):
@@ -627,13 +658,11 @@ async def llm_router(state: NodeState) -> Dict[str, Any]:
                 break
         except (ValueError, AttributeError):
             continue
-    if intent == INTENT_FAQ and not cands:
-        intent = INTENT_RAG
     return {"intent": intent, "router_tier": "llm"}
 
 
 def route_after_llm(state: NodeState) -> str:
-    return {INTENT_FAQ: "faq_synth_node", INTENT_OTHER: "refuse_node"}.get(state["intent"], "rag_node")
+    return "refuse_node" if state["intent"] == INTENT_OTHER else "rag_node"
 
 
 # ---------- Nút đích ----------
@@ -650,9 +679,21 @@ Quy tắc:
 - Trả lời bằng tiếng Việt, ngắn gọn, giữ nguyên số liệu, mốc thời gian, tên đơn vị.
 - Mỗi câu chứa thông tin phải ghi mã nguồn ngay sau câu, dạng [1] hoặc [1][2].
 - Chỉ dùng mã có trong danh sách. Không suy diễn, không thêm thông tin ngoài tài liệu.
-- Nếu các đoạn tài liệu không đủ để trả lời, chỉ trả về đúng chuỗi: KHONG_DU_CAN_CU"""
+- Viết 1–3 câu hoàn chỉnh (có chủ ngữ, vị ngữ), không trả lời cụt một từ hay một con số.
+- Nếu các đoạn tài liệu không đủ để trả lời, chỉ trả về đúng chuỗi: KHONG_DU_CAN_CU
+
+Ví dụ định dạng (nội dung minh họa):
+[1] Trích từ: Nội quy văn phòng
+Nhân viên phải nộp báo cáo tuần trước 17:00 thứ Sáu.
+Câu hỏi: Khi nào nộp báo cáo tuần?
+Trả lời: Nhân viên phải nộp báo cáo tuần trước 17:00 thứ Sáu [1]."""
 
 _CITE_RE = re.compile(r"\[(\d{1,2})\]")
+_JUNK_TAG_RE = re.compile(r"\[[A-Za-z]+\d*\]")          # "[B1]", "[Nguồn]"... do LLM nhỏ tự chế
+MIN_ANSWER_CHARS = 15
+# LLM đôi khi "trả lời" rằng tài liệu không có thông tin (kèm mã trích dẫn) thay vì KHONG_DU_CAN_CU
+_NO_INFO_RE = re.compile(r"khong (co|tim thay) (thong tin|quy dinh|noi dung|can cu)|khong duoc de cap"
+                         r"|tai lieu khong (de cap|neu|co)")
 SNIPPET_LEN = 200
 
 
@@ -692,21 +733,22 @@ async def rag_node(state: NodeState, config: RunnableConfig) -> Dict[str, Any]:
     if not chunks:
         return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
 
-    context = "\n\n".join(f"[{i}] ({c['title']}, phiên bản {c['version']})\n{c['content']}"
+    context = "\n\n".join(f"[{i}] Trích từ: {c['title']}\n{c['content']}"
                            for i, c in enumerate(chunks, 1))
     res = await get_llm(temperature=0.0).ainvoke([
         SystemMessage(content=RAG_PROMPT),
-        HumanMessage(content=f"Tài liệu:\n{context}\n\nCâu hỏi: {question}")])
+        HumanMessage(content=f"Tài liệu:\n{context}\n\nCâu hỏi: {question}\nTrả lời:")])
     answer = (res.content or "").strip()
-    if not answer or "KHONG_DU_CAN_CU" in answer:
+    if not answer or "KHONG_DU_CAN_CU" in answer or _NO_INFO_RE.search(_norm(answer)):
         return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
 
     # Kiểm trích dẫn: bỏ mã không trỏ tới chunk trong ngữ cảnh; không còn mã hợp lệ = không có căn cứ
     valid = range(1, len(chunks) + 1)
     answer = _CITE_RE.sub(lambda m: m.group(0) if int(m.group(1)) in valid else "", answer).strip()
     labels = sorted({int(n) for n in _CITE_RE.findall(answer)})
-    answer = re.sub(r"^(\s*\[\d{1,2}\])+\s*", "", answer)
-    if not labels:
+    answer = re.sub(r"^(\s*\[\d{1,2}\])+\s*", "", _JUNK_TAG_RE.sub("", answer)).strip()
+    # Không có mã hợp lệ, hoặc câu trả lời cụt ("Không [1]", "1.0 [1]") -> coi như thiếu căn cứ
+    if not labels or len(_CITE_RE.sub("", answer).strip(" .,:;-")) < MIN_ANSWER_CHARS:
         return _final(INSUFFICIENT_MSG, "Insufficient", intent=INTENT_RAG)
 
     citations = [_citation(n, chunks[n - 1]) for n in labels]
