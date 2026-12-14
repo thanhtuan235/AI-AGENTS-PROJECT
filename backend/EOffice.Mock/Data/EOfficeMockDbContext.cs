@@ -18,6 +18,7 @@ namespace EOffice.Mock.Data
         public DbSet<Category> Categories => Set<Category>();
         public DbSet<Document> Documents => Set<Document>();
         public DbSet<DocumentRoleAccess> DocumentRoleAccesses => Set<DocumentRoleAccess>();
+        public DbSet<DocumentDepartmentAccess> DocumentDepartmentAccesses => Set<DocumentDepartmentAccess>();
 
         // M4 – Yêu cầu & workflow
         public DbSet<RequestType> RequestTypes => Set<RequestType>();
@@ -131,6 +132,21 @@ namespace EOffice.Mock.Data
                 entity.HasOne(dra => dra.Role)
                       .WithMany(r => r.DocumentRoleAccesses)
                       .HasForeignKey(dra => dra.RoleID)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<DocumentDepartmentAccess>(entity =>
+            {
+                entity.HasKey(dda => new { dda.DocumentID, dda.DepartmentID });
+
+                entity.HasOne(dda => dda.Document)
+                      .WithMany(d => d.DocumentDepartmentAccesses)
+                      .HasForeignKey(dda => dda.DocumentID)
+                      .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(dda => dda.Department)
+                      .WithMany(dep => dep.DocumentDepartmentAccesses)
+                      .HasForeignKey(dda => dda.DepartmentID)
                       .OnDelete(DeleteBehavior.Cascade);
             });
 

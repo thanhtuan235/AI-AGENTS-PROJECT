@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using EOffice.Mock.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,11 +7,19 @@ namespace EOffice.Mock.Data
 {
     public static class DbSeeder
     {
-        public static void Seed(EOfficeMockDbContext context)
+        /// <summary>Migrate, seed dữ liệu nền (một lần) rồi đồng bộ Documents từ data/documents.csv (mỗi lần khởi động).</summary>
+        public static void Seed(EOfficeMockDbContext context, IConfiguration cfg, ILogger logger)
         {
             context.Database.Migrate();
 
-            if (context.Roles.Any()) return;
+            if (!context.Roles.Any())
+                SeedBaseData(context);
+
+            SyncDocumentsFromCsv(context, cfg, logger);
+        }
+
+        private static void SeedBaseData(EOfficeMockDbContext context)
+        {
 
             using var transaction = context.Database.BeginTransaction();
             try
@@ -135,50 +145,7 @@ namespace EOffice.Mock.Data
                 context.Categories.AddRange(catNhanSu, catHanhChinh);
                 context.SaveChanges();
 
-                // 7. Documents & DocumentRoleAccess
-                var docLeavePolicy = new Document
-                {
-                    Title = "Quy định nghỉ phép và chế độ phúc lợi 2026",
-                    Summary = "Nhân viên chính thức có 12 ngày phép năm. Nghỉ từ 3 ngày trở lên cần báo trước tối thiểu 5 ngày làm việc.",
-                    FileUrl = "/docs/quy-dinh-nghi-phep-2026.pdf",
-                    Version = "1.0",
-                    EffectiveDate = new DateTime(2026, 1, 1),
-                    AccessLevel = "Internal",
-                    Status = "Active",
-                    IndexStatus = "Indexed",
-                    CreatedAt = now,
-                    CategoryID = catNhanSu.CategoryID,
-                    IssuedByDepartmentID = deptHR.DepartmentID,
-                    UploadedByUserID = adminUser.UserID
-                };
-                var docPurchasePolicy = new Document
-                {
-                    Title = "Quy chế hạn mức phê duyệt mua sắm thiết bị CNTT",
-                    Summary = "Hạn mức mua sắm cấp phòng tối đa 20 triệu VNĐ/lần; vượt hạn mức cần trình Ban Giám đốc.",
-                    FileUrl = "/docs/quy-che-mua-sam-cntt.pdf",
-                    Version = "1.0",
-                    EffectiveDate = new DateTime(2026, 1, 1),
-                    AccessLevel = "Restricted",
-                    Status = "Active",
-                    IndexStatus = "Indexed",
-                    CreatedAt = now,
-                    CategoryID = catHanhChinh.CategoryID,
-                    IssuedByDepartmentID = deptHR.DepartmentID,
-                    UploadedByUserID = adminUser.UserID
-                };
-                context.Documents.AddRange(docLeavePolicy, docPurchasePolicy);
-                context.SaveChanges();
-
-                context.DocumentRoleAccesses.AddRange(
-                    // Tài liệu nghỉ phép: tất cả Role đều xem được
-                    new DocumentRoleAccess { DocumentID = docLeavePolicy.DocumentID, RoleID = roleEmployee.RoleID },
-                    new DocumentRoleAccess { DocumentID = docLeavePolicy.DocumentID, RoleID = roleManager.RoleID },
-                    new DocumentRoleAccess { DocumentID = docLeavePolicy.DocumentID, RoleID = roleAdmin.RoleID },
-                    // Tài liệu hạn mức mua sắm: chỉ Manager và Admin xem được
-                    new DocumentRoleAccess { DocumentID = docPurchasePolicy.DocumentID, RoleID = roleManager.RoleID },
-                    new DocumentRoleAccess { DocumentID = docPurchasePolicy.DocumentID, RoleID = roleAdmin.RoleID }
-                );
-                context.SaveChanges();
+                // 7. Documents & DocumentRoleAccess: nạp từ data/documents.csv trong SyncDocumentsFromCsv
 
                 // 8. RequestTypes, FormTemplates & WorkflowSteps
                 var typeLeave = new RequestType { TypeCode = "Leave", TypeName = "Đơn xin nghỉ phép", IsActive = true };
@@ -319,6 +286,191 @@ namespace EOffice.Mock.Data
                 transaction.Rollback();
                 throw;
             }
+        }
+
+        // =====================================================================
+        // Đồng bộ văn bản từ data/documents.csv (BE-01). Chạy mỗi lần khởi động, idempotent:
+        // upsert theo DocumentCode; DocumentID được cấp theo đúng thứ tự dòng trong CSV.
+        // =====================================================================
+
+        /// <summary>Thư mục data/ của repo: DATA_ROOT trong cấu hình, hoặc dò ngược từ thư mục chạy.</summary>
+        public static string ResolveDataRoot(IConfiguration cfg)
+        {
+            var configured = cfg["DATA_ROOT"] ?? cfg["DataRoot"];
+            if (!string.IsNullOrWhiteSpace(configured))
+                return Path.GetFullPath(configured);
+
+            foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+            {
+                var dir = new DirectoryInfo(start);
+                while (dir != null)
+                {
+                    var candidate = Path.Combine(dir.FullName, "data");
+                    if (File.Exists(Path.Combine(candidate, "documents.csv")))
+                        return candidate;
+                    dir = dir.Parent;
+                }
+            }
+            return Path.Combine(Directory.GetCurrentDirectory(), "data");
+        }
+
+        public static void SyncDocumentsFromCsv(EOfficeMockDbContext context, IConfiguration cfg, ILogger logger)
+        {
+            var csvPath = Path.Combine(ResolveDataRoot(cfg), "documents.csv");
+            if (!File.Exists(csvPath))
+            {
+                logger.LogWarning("Không tìm thấy {Path}; bỏ qua đồng bộ Documents.", csvPath);
+                return;
+            }
+
+            var rows = ReadCsv(csvPath);
+            var roles = context.Roles.ToDictionary(r => r.RoleCode, StringComparer.OrdinalIgnoreCase);
+            var departments = context.Departments.ToDictionary(d => d.DepartmentCode, StringComparer.OrdinalIgnoreCase);
+            var uploader = context.Users.Include(u => u.Role).OrderBy(u => u.UserID)
+                               .FirstOrDefault(u => u.Role!.RoleCode == "Admin")
+                           ?? context.Users.OrderBy(u => u.UserID).First();
+
+            using var tx = context.Database.BeginTransaction();
+
+            // Dữ liệu Phase 0 (văn bản không có DocumentCode) -> xóa và đánh số lại để ID khớp thứ tự CSV
+            if (context.Documents.Any(d => d.DocumentCode == ""))
+            {
+                foreach (var d in context.Documents.Where(d => d.SupersedesDocumentID != null))
+                    d.SupersedesDocumentID = null;
+                context.SaveChanges();
+                context.Documents.RemoveRange(context.Documents);
+                context.SaveChanges();
+                context.Database.ExecuteSqlRaw("DBCC CHECKIDENT ('Documents', RESEED, 0)");
+                logger.LogInformation("Đã xóa văn bản Phase 0 để nạp lại từ documents.csv.");
+            }
+
+            var byCode = context.Documents
+                .Include(d => d.DocumentRoleAccesses)
+                .Include(d => d.DocumentDepartmentAccesses)
+                .ToDictionary(d => d.DocumentCode, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in rows)
+            {
+                var code = row["doc_code"].Trim();
+                if (string.IsNullOrEmpty(code)) continue;
+
+                var categoryName = row["category"].Trim();
+                var category = context.Categories.FirstOrDefault(c => c.CategoryName == categoryName);
+                if (category == null)
+                {
+                    category = new Category { CategoryName = categoryName, Description = categoryName };
+                    context.Categories.Add(category);
+                    context.SaveChanges();
+                }
+
+                if (!departments.TryGetValue(row["department_code"].Trim(), out var dept))
+                    dept = departments.Values.First();
+
+                if (!byCode.TryGetValue(code, out var doc))
+                {
+                    doc = new Document { DocumentCode = code, CreatedAt = DateTime.UtcNow, IndexStatus = "Pending" };
+                    context.Documents.Add(doc);
+                    byCode[code] = doc;
+                }
+
+                var accessLevel = row["access_level"].Trim();
+                doc.Title = row["title"].Trim();
+                doc.DocumentType = DocumentTypeFromCode(code);
+                doc.Summary = row.GetValueOrDefault("summary")?.Trim();
+                doc.FileName = row["file_name"].Trim();
+                doc.FileUrl = "/docs/" + doc.FileName;
+                doc.Version = row["version"].Trim();
+                doc.EffectiveDate = DateTime.ParseExact(row["effective_date"].Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                doc.IssuingUnit = row["issuing_unit"].Trim();
+                doc.AccessLevel = accessLevel;
+                doc.Status = row["status"].Trim();
+                doc.CategoryID = category.CategoryID;
+                doc.IssuedByDepartmentID = dept.DepartmentID;
+                doc.UploadedByUserID = uploader.UserID;
+                context.SaveChanges();                       // cấp DocumentID theo thứ tự dòng
+
+                // Quyền theo vai trò: Restricted -> allowed_roles; Internal -> mọi vai trò; Public -> không cần
+                var roleCodes = accessLevel switch
+                {
+                    "Restricted" => row["allowed_roles"].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                    "Public" => Array.Empty<string>(),
+                    _ => roles.Keys.ToArray()
+                };
+                context.DocumentRoleAccesses.RemoveRange(doc.DocumentRoleAccesses);
+                foreach (var rc in roleCodes)
+                    if (roles.TryGetValue(rc, out var role))
+                        context.DocumentRoleAccesses.Add(new DocumentRoleAccess { DocumentID = doc.DocumentID, RoleID = role.RoleID });
+
+                // Quyền theo phòng ban: chỉ với AccessLevel = Department (department_code là phòng ban được xem)
+                context.DocumentDepartmentAccesses.RemoveRange(doc.DocumentDepartmentAccesses);
+                if (accessLevel == "Department")
+                    context.DocumentDepartmentAccesses.Add(new DocumentDepartmentAccess { DocumentID = doc.DocumentID, DepartmentID = dept.DepartmentID });
+
+                context.SaveChanges();
+            }
+
+            // Liên kết phiên bản: "QD-NS-01" thay thế "QD-NS-01-2025"
+            foreach (var doc in byCode.Values)
+            {
+                var dash = doc.DocumentCode.LastIndexOf('-');
+                if (dash > 0 && int.TryParse(doc.DocumentCode[(dash + 1)..], out var year) && year > 1900
+                    && byCode.TryGetValue(doc.DocumentCode[..dash], out var newer) && newer.SupersedesDocumentID != doc.DocumentID)
+                {
+                    newer.SupersedesDocumentID = doc.DocumentID;
+                }
+            }
+            context.SaveChanges();
+            tx.Commit();
+
+            logger.LogInformation("Đồng bộ {Count} văn bản từ {Path}.", rows.Count, csvPath);
+        }
+
+        private static string DocumentTypeFromCode(string code) => code.Split('-')[0].ToUpperInvariant() switch
+        {
+            "QD" => "Quy định",
+            "QC" => "Quy chế",
+            "HD" => "Hướng dẫn",
+            "NQ" => "Nội quy",
+            _ => "Văn bản"
+        };
+
+        /// <summary>Đọc CSV UTF-8 (RFC 4180: hỗ trợ dấu phẩy và xuống dòng trong ô có ngoặc kép).</summary>
+        private static List<Dictionary<string, string>> ReadCsv(string path)
+        {
+            var text = File.ReadAllText(path, Encoding.UTF8).TrimStart('\uFEFF');
+            var records = new List<List<string>>();
+            var field = new StringBuilder();
+            var record = new List<string>();
+            var inQuotes = false;
+
+            for (var i = 0; i < text.Length; i++)
+            {
+                var c = text[i];
+                if (inQuotes)
+                {
+                    if (c == '"' && i + 1 < text.Length && text[i + 1] == '"') { field.Append('"'); i++; }
+                    else if (c == '"') inQuotes = false;
+                    else field.Append(c);
+                }
+                else if (c == '"') inQuotes = true;
+                else if (c == ',') { record.Add(field.ToString()); field.Clear(); }
+                else if (c == '\n' || c == '\r')
+                {
+                    if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                    record.Add(field.ToString()); field.Clear();
+                    if (record.Any(f => f.Length > 0)) records.Add(record);
+                    record = new List<string>();
+                }
+                else field.Append(c);
+            }
+            record.Add(field.ToString());
+            if (record.Any(f => f.Length > 0)) records.Add(record);
+
+            var header = records[0];
+            return records.Skip(1)
+                .Select(r => header.Select((h, idx) => (h, v: idx < r.Count ? r[idx] : ""))
+                                   .ToDictionary(x => x.h.Trim(), x => x.v, StringComparer.OrdinalIgnoreCase))
+                .ToList();
         }
     }
 }

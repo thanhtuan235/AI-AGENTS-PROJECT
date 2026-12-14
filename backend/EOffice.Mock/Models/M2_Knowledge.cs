@@ -21,10 +21,22 @@ namespace EOffice.Mock.Models
         [Key]
         public int DocumentID { get; set; }
 
+        [Required, MaxLength(50)]
+        public string DocumentCode { get; set; } = string.Empty;   // mã văn bản, vd QD-NS-01
+
         [Required, MaxLength(300)]
         public string Title { get; set; } = string.Empty;
 
+        [Required, MaxLength(100)]
+        public string DocumentType { get; set; } = string.Empty;   // Quy định, Quy chế, Hướng dẫn, Nội quy
+
         public string? Summary { get; set; }
+
+        [Required, MaxLength(255)]
+        public string FileName { get; set; } = string.Empty;       // tên tệp trong data/documents
+
+        [MaxLength(200)]
+        public string? IssuingUnit { get; set; }                   // đơn vị ban hành
 
         [Required, MaxLength(500)]
         public string FileUrl { get; set; } = string.Empty;
@@ -64,6 +76,17 @@ namespace EOffice.Mock.Models
         public Document? SupersedesDocument { get; set; }
 
         public ICollection<DocumentRoleAccess> DocumentRoleAccesses { get; set; } = new List<DocumentRoleAccess>();
+        public ICollection<DocumentDepartmentAccess> DocumentDepartmentAccesses { get; set; } = new List<DocumentDepartmentAccess>();
+    }
+
+    /// <summary>Phòng ban được xem văn bản (dùng cho AccessLevel = Department).</summary>
+    public class DocumentDepartmentAccess
+    {
+        public int DocumentID { get; set; }
+        public Document? Document { get; set; }
+
+        public int DepartmentID { get; set; }
+        public Department? Department { get; set; }
     }
 
     public class DocumentRoleAccess
