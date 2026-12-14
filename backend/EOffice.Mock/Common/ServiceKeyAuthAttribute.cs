@@ -6,6 +6,7 @@ using EOffice.Mock.DTOs;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Formatters;
+using System.Text.Json.Serialization.Metadata;
 
 namespace EOffice.Mock.Common
 {
@@ -74,7 +75,8 @@ namespace EOffice.Mock.Common
     {
         private static readonly SystemTextJsonOutputFormatter CamelFormatter = new(new JsonSerializerOptions
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver()
         });
 
         public void OnResultExecuting(ResultExecutingContext context)
