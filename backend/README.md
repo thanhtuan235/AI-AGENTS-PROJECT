@@ -68,8 +68,8 @@ dotnet run
 ### 1. Biến môi trường bổ sung (`.env` ở thư mục gốc)
 Ngoài `JWT_KEY` và `ConnectionStrings`, cần khai báo khóa dùng chung giữa AI Service, `EOffice.Mock` và `eOfficeChatbot.Api`:
 
-```env
-SERVICE_KEY=eoffice-internal-service-key-2026
+`env
+SERVICE_KEY=eoffice-internal-service-key-2026`
 
 ## 📌 Các Endpoint chính trên `EOffice.Mock` (`5200`)
 - `POST /auth/login` — Đăng nhập nhận `access_token`
