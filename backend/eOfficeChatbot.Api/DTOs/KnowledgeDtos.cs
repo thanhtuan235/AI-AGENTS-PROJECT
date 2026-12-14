@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 
 namespace eOfficeChatbot.Api.DTOs
 {
@@ -7,6 +8,7 @@ namespace eOfficeChatbot.Api.DTOs
 
     public class UpsertKnowledgeChunksRequest
     {
+        [JsonPropertyName("documentId")]
         public int DocumentId { get; set; }
         public string Version { get; set; } = string.Empty;
         public KnowledgeMetadataDto? Metadata { get; set; }
@@ -16,14 +18,21 @@ namespace eOfficeChatbot.Api.DTOs
 
     public class KnowledgeMetadataDto
     {
+        [JsonPropertyName("documentCode")]
         public string? DocumentCode { get; set; }
         public string Title { get; set; } = string.Empty;
+        [JsonPropertyName("documentType")]
         public string? DocumentType { get; set; }
         public string? Category { get; set; }
+        [JsonPropertyName("effectiveDate")]
         public DateTime? EffectiveDate { get; set; }
+        [JsonPropertyName("expiryDate")]
         public DateTime? ExpiryDate { get; set; }
+        [JsonPropertyName("issuingUnit")]
         public string? IssuingUnit { get; set; }
+        [JsonPropertyName("accessLevel")]
         public string? AccessLevel { get; set; }
+        [JsonPropertyName("sourceUrl")]
         public string? SourceUrl { get; set; }
     }
 
@@ -35,9 +44,11 @@ namespace eOfficeChatbot.Api.DTOs
 
     public class KnowledgeChunkInputDto
     {
+        [JsonPropertyName("chunkIndex")]
         public int ChunkIndex { get; set; }
         public string Content { get; set; } = string.Empty;
         public float[] Embedding { get; set; } = Array.Empty<float>();
+        [JsonPropertyName("tokenCount")]
         public int TokenCount { get; set; }
     }
 
@@ -74,6 +85,7 @@ namespace eOfficeChatbot.Api.DTOs
         public string Answer { get; set; } = string.Empty;
         public string? Topic { get; set; }
         public List<string>? Tags { get; set; }
+        [JsonPropertyName("accessLevel")]
         public string? AccessLevel { get; set; }
         public float[] Embedding { get; set; } = Array.Empty<float>();
         public List<FaqVariantInputDto>? Variants { get; set; }
