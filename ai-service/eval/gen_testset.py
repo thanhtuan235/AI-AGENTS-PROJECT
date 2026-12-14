@@ -79,8 +79,21 @@ R=[("Nghỉ không hưởng lương tối đa bao nhiêu ngày một năm?","QD-
    ("Muốn dùng USB trên máy trạm thì phải làm sao?","QD-CNTT-11","Trưởng phòng;cấp quyền có thời hạn"),
    ("Nghỉ việc thì tài khoản bị thu hồi khi nào?","QD-CNTT-07","ngày làm việc cuối cùng"),
 ]
+# Câu có trong văn bản VÀ đáp án FAQ cũng chứa ý đó: trả lời qua FAQ hay RAG đều đúng
+BOTH = {"Nghỉ không hưởng lương tối đa bao nhiêu ngày một năm?": "FAQ-007",
+        "Đơn nghỉ không lương cần những ai phê duyệt?": "FAQ-007",
+        "Đi công tác được tạm ứng tối đa bao nhiêu phần trăm?": "FAQ-011",
+        "Đi công tác được đi máy bay hạng nào?": "FAQ-010",
+        "Khoản chi 8 triệu thì ai phê duyệt?": "FAQ-013",
+        "Hội trường Lớn phải đặt trước bao lâu?": "FAQ-019",
+        "Một lần đặt phòng họp được dùng tối đa mấy tiếng?": "FAQ-019",
+        "Đặt phòng rồi mà không tới thì sau bao lâu phòng bị giải phóng?": "FAQ-021"}
 for q,doc,facts in R:
-    add("rag",q,"rag","llm","Answered","",doc,facts=facts)
+    if q in BOTH:
+        add("rag",q,"faq|rag","semantic|llm","Answered",BOTH[q],doc,facts=facts,
+            note="FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)")
+    else:
+        add("rag",q,"rag","llm","Answered","",doc,facts=facts)
 
 # 4) Phân quyền (Restricted: Manager;Admin)
 add("permission","Mua thiết bị CNTT 50 triệu thì ai phê duyệt?","rag","llm","Insufficient","","",
@@ -91,14 +104,14 @@ add("permission","Xếp loại A được hệ số thưởng bao nhiêu?","rag"
     "Employee","","QC-NS-12 Restricted")
 add("permission","Xếp loại A được hệ số thưởng bao nhiêu?","rag","llm","Answered","","QC-NS-12",
     "Manager","1,5")
-add("permission","Hạn mức duyệt mua sắm thiết bị CNTT là bao nhiêu?","faq","semantic","Insufficient","","",
+add("permission","Hạn mức duyệt mua sắm thiết bị CNTT là bao nhiêu?","rag","llm","Insufficient","","",
     "Employee","","FAQ-018 Restricted – không được trả FaqDirect cho nhân viên")
 
 # 5) Phiên bản: chỉ trả lời theo bản Active 2026
 add("version","Phép năm tồn phải dùng trước ngày 30/6 đúng không?","faq","semantic","FaqDirect","FAQ-003",
-    "QD-NS-01","31/3","Không được trả lời 30/6 (bản 2025 Inactive)")
+    "QD-NS-01",facts="31/3",note="Không được trả lời 30/6 (bản 2025 Inactive)")
 add("version","Theo quy định hiện hành, nghỉ 3 ngày báo trước 3 ngày là đủ phải không?","faq","semantic",
-    "FaqDirect","FAQ-002","QD-NS-01","5 ngày làm việc","Không được trả lời 3 ngày (bản 2025)")
+    "FaqDirect","FAQ-002","QD-NS-01",facts="5 ngày làm việc",note="Không được trả lời 3 ngày (bản 2025)")
 
 # 6) Trong phạm vi hành chính nhưng không có dữ liệu
 for q in ["Ngân hàng có chính sách làm việc từ xa không?","Mức lương khởi điểm của nhân viên mới là bao nhiêu?",

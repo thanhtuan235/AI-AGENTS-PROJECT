@@ -17,11 +17,12 @@ from app.graph.nodes import (
 # START -> rule_router --greeting--> greeting_node ----------------------------> END
 #              |       --injection--> refuse_node -------------------------------> END
 #              v
-#          faq_router --1 mục chắc chắn--> faq_direct_node ----------------------> END
-#              |      --nhiều mục------> faq_synth_node --trả lời được----------> END
-#              v                               '--không liên quan--> rag_node --> END
-#          llm_router --faq--> faq_synth_node
-#                     --rag--> rag_node (AI-04) ---------------------------------> END
+#          faq_router --score>=HIGH, 1 mục--> faq_direct_node -------------------> END
+#              |      --score>=HIGH, nhiều mục / LOW<=score<HIGH--> faq_synth_node
+#              |                     (LLM tổng hợp + xác minh) --trả lời được--> END
+#              |                                    '--không liên quan--> rag_node --> END
+#              v  (score < LOW: không FAQ nào gần)
+#          llm_router --rag--> rag_node (AI-04) ---------------------------------> END
 #                     --other--> refuse_node ------------------------------------> END
 #
 # Luồng tool eOffice (list_my_requests, get_form_template, ...) vẫn ở nodes.py nhưng
@@ -49,8 +50,7 @@ def build_graph(checkpointer: Checkpointer = None):
                                   ["greeting_node", "refuse_node", "faq_router"])
     builder.add_conditional_edges("faq_router", route_after_faq,
                                   ["faq_direct_node", "faq_synth_node", "llm_router"])
-    builder.add_conditional_edges("llm_router", route_after_llm,
-                                  ["faq_synth_node", "rag_node", "refuse_node"])
+    builder.add_conditional_edges("llm_router", route_after_llm, ["rag_node", "refuse_node"])
     builder.add_conditional_edges("faq_synth_node", route_after_synth,
                                   {"end": END, "rag_node": "rag_node"})
 

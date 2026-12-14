@@ -32,12 +32,12 @@ def test_rag_tra_loi_kem_citation_theo_contract(monkeypatch):
                                "snippet": "Điều 5. Nghỉ không hưởng lương tối đa 30 ngày trong một năm.",
                                "url": None}]
     prompt = llm.calls[-1][-1].content
-    assert "[1] (Văn bản 1, phiên bản 1.0)" in prompt and "[2]" in prompt
+    assert "[1] Trích từ: Văn bản 1" in prompt and "[2] Trích từ" in prompt
 
 
 def test_citation_refs_luu_qua_i4(monkeypatch):
     rag_setup(monkeypatch, [chunk_hit(1005, 0.82), chunk_hit(1006, 0.75)],
-              "Ý thứ nhất [2]. Ý thứ hai [1][2].")
+              "Đây là ý thứ nhất [2]. Đây là ý thứ hai [1][2].")
     chat(Q)
     saved = get_backend_client().saved[-1]
     assert saved["citations"] == [{"chunkId": 1005, "label": "[1]", "rank": 1, "score": 0.82},
@@ -73,9 +73,28 @@ def test_llm_bao_khong_du_can_cu(monkeypatch):
 
 
 def test_ma_trich_dan_bia_bi_bo(monkeypatch):
-    rag_setup(monkeypatch, [chunk_hit(1001, 0.8)], "Tối đa 30 ngày [1]. Thêm ý bịa [7].")
+    rag_setup(monkeypatch, [chunk_hit(1001, 0.8)], "Nhân viên được nghỉ tối đa 30 ngày [1]. Thêm ý bịa [7].")
     d = chat(Q).json()["data"]
     assert "[7]" not in d["answer"] and [c["label"] for c in d["citations"]] == ["[1]"]
+
+
+@pytest.mark.parametrize("reply", ["Không [1]", "1.0 [1]"])
+def test_tra_loi_cut_coi_la_thieu_can_cu(monkeypatch, reply):
+    rag_setup(monkeypatch, [chunk_hit(1001, 0.8)], reply)
+    assert chat(Q).json()["data"]["answerStatus"] == "Insufficient"
+
+
+def test_bo_the_rac_cua_llm(monkeypatch):
+    rag_setup(monkeypatch, [chunk_hit(1001, 0.8)], "[B1] Ban Giám đốc và Hội đồng mua sắm phê duyệt [1].")
+    d = chat(Q).json()["data"]
+    assert d["answer"] == "Ban Giám đốc và Hội đồng mua sắm phê duyệt [1]."
+
+
+def test_llm_noi_tai_lieu_khong_co_thong_tin_thi_insufficient(monkeypatch):
+    rag_setup(monkeypatch, [chunk_hit(1001, 0.8), chunk_hit(1002, 0.7)],
+              "Không có thông tin về chính sách làm việc từ xa trong các tài liệu được cung cấp [1][2].")
+    d = chat("Ngân hàng có chính sách làm việc từ xa không?").json()["data"]
+    assert d["answerStatus"] == "Insufficient" and d["citations"] == []
 
 
 def test_tra_loi_khong_co_trich_dan_coi_la_thieu_can_cu(monkeypatch):
@@ -86,7 +105,7 @@ def test_tra_loi_khong_co_trich_dan_coi_la_thieu_can_cu(monkeypatch):
 def test_chunk_trung_lap_va_gioi_han_context(monkeypatch):
     from app.config import settings
     docs = [chunk_hit(1000 + i, 0.9 - i * 0.01) for i in range(8)] + [chunk_hit(1000, 0.95)]
-    llm = rag_setup(monkeypatch, docs, "Ý [1].")
+    llm = rag_setup(monkeypatch, docs, "Đây là câu trả lời đủ dài [1].")
     chat(Q)
     prompt = llm.calls[-1][-1].content
     assert f"[{settings.rag_context_k}]" in prompt and f"[{settings.rag_context_k + 1}]" not in prompt

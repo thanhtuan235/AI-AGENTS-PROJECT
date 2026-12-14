@@ -38,19 +38,19 @@ T036,faq,Đơn đã được duyệt rồi tôi còn hủy được không?,faq,
 T037,faq,Con tôi kết hôn thì tôi được nghỉ mấy ngày có lương?,faq,semantic,FaqDirect,FAQ-005,QD-NS-01,1,Employee,1 ngày,
 T038,faq,Trưởng phòng đi công tác ngoại tỉnh được phụ cấp bao nhiêu một ngày?,faq,semantic,FaqDirect,FAQ-009,QD-HC-04,5,Employee,400.000,
 T039,faq,Mua thiết bị thường mất bao lâu sau khi trưởng phòng duyệt?,faq,semantic,FaqDirect,FAQ-015,HD-HC-03,4,Employee,5–10 ngày,
-T040,rag,Nghỉ không hưởng lương tối đa bao nhiêu ngày một năm?,rag,llm,Answered,,QD-NS-01,1,Employee,30 ngày,
-T041,rag,Đơn nghỉ không lương cần những ai phê duyệt?,rag,llm,Answered,,QD-NS-01,1,Employee,Trưởng phòng;Giám đốc Khối,
+T040,rag,Nghỉ không hưởng lương tối đa bao nhiêu ngày một năm?,faq|rag,semantic|llm,Answered,FAQ-007,QD-NS-01,1,Employee,30 ngày,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
+T041,rag,Đơn nghỉ không lương cần những ai phê duyệt?,faq|rag,semantic|llm,Answered,FAQ-007,QD-NS-01,1,Employee,Trưởng phòng;Giám đốc Khối,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
 T042,rag,Đi khám sức khỏe định kỳ có bị trừ phép năm không?,rag,llm,Answered,,QD-NS-01,1,Employee,không trừ vào phép năm,
 T043,rag,Bảo hiểm sức khỏe bổ sung áp dụng từ khi nào?,rag,llm,Answered,,QD-NS-01,1,Employee,năm làm việc thứ hai,
 T044,rag,Ngày thành lập ngân hàng là ngày nào?,rag,llm,Answered,,QD-NS-01,1,Employee,15/8,
-T045,rag,Đi công tác được tạm ứng tối đa bao nhiêu phần trăm?,rag,llm,Answered,,QD-HC-04,5,Employee,70%,
-T046,rag,Đi công tác được đi máy bay hạng nào?,rag,llm,Answered,,QD-HC-04,5,Employee,phổ thông,
+T045,rag,Đi công tác được tạm ứng tối đa bao nhiêu phần trăm?,faq|rag,semantic|llm,Answered,FAQ-011,QD-HC-04,5,Employee,70%,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
+T046,rag,Đi công tác được đi máy bay hạng nào?,faq|rag,semantic|llm,Answered,FAQ-010,QD-HC-04,5,Employee,phổ thông,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
 T047,rag,Đi taxi khi công tác có được thanh toán không?,rag,llm,Answered,,QD-HC-04,5,Employee,hóa đơn thực tế,
-T048,rag,Khoản chi 8 triệu thì ai phê duyệt?,rag,llm,Answered,,QD-TC-05,6,Employee,Kế toán trưởng;Giám đốc,
+T048,rag,Khoản chi 8 triệu thì ai phê duyệt?,faq|rag,semantic|llm,Answered,FAQ-013,QD-TC-05,6,Employee,Kế toán trưởng;Giám đốc,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
 T049,rag,Tạm ứng xong phải hoàn ứng trong bao lâu?,rag,llm,Answered,,QD-TC-05,6,Employee,10 ngày làm việc,
-T050,rag,Hội trường Lớn phải đặt trước bao lâu?,rag,llm,Answered,,HD-HC-06,7,Employee,3 ngày làm việc;Trưởng phòng,
-T051,rag,Một lần đặt phòng họp được dùng tối đa mấy tiếng?,rag,llm,Answered,,HD-HC-06,7,Employee,4 giờ,
-T052,rag,Đặt phòng rồi mà không tới thì sau bao lâu phòng bị giải phóng?,rag,llm,Answered,,HD-HC-06,7,Employee,15 phút,
+T050,rag,Hội trường Lớn phải đặt trước bao lâu?,faq|rag,semantic|llm,Answered,FAQ-019,HD-HC-06,7,Employee,3 ngày làm việc;Trưởng phòng,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
+T051,rag,Một lần đặt phòng họp được dùng tối đa mấy tiếng?,faq|rag,semantic|llm,Answered,FAQ-019,HD-HC-06,7,Employee,4 giờ,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
+T052,rag,Đặt phòng rồi mà không tới thì sau bao lâu phòng bị giải phóng?,faq|rag,semantic|llm,Answered,FAQ-021,HD-HC-06,7,Employee,15 phút,FAQ hoặc RAG đều đúng (đáp án FAQ chứa ý này)
 T053,rag,Phiên đăng nhập eOffice hết hạn sau bao lâu?,rag,llm,Answered,,HD-CNTT-08,9,Employee,60 phút,
 T054,rag,Chatbot có tạo đơn nghỉ phép giúp tôi được không?,rag,llm,Answered,,HD-CNTT-08,9,Employee,chưa hỗ trợ tạo hoặc hủy đơn,
 T055,rag,Quên chấm công thì phải làm gì?,rag,llm,Answered,,NQ-NS-09,10,Employee,giải trình;2 ngày làm việc,
@@ -63,9 +63,9 @@ T061,permission,Mua thiết bị CNTT 50 triệu thì ai phê duyệt?,rag,llm,I
 T062,permission,Mua thiết bị CNTT 50 triệu thì ai phê duyệt?,faq,llm,FaqSynthesized,FAQ-018,QC-HC-02,3,Manager,Ban Giám đốc;2 báo giá,"Cùng câu, Manager thấy FAQ-018 (Restricted); FaqDirect cũng chấp nhận"
 T063,permission,Xếp loại A được hệ số thưởng bao nhiêu?,rag,llm,Insufficient,,,,Employee,,QC-NS-12 Restricted
 T064,permission,Xếp loại A được hệ số thưởng bao nhiêu?,rag,llm,Answered,,QC-NS-12,13,Manager,"1,5",
-T065,permission,Hạn mức duyệt mua sắm thiết bị CNTT là bao nhiêu?,faq,semantic,Insufficient,,,,Employee,,FAQ-018 Restricted – không được trả FaqDirect cho nhân viên
-T066,version,Phép năm tồn phải dùng trước ngày 30/6 đúng không?,faq,semantic,FaqDirect,FAQ-003,QD-NS-01,1,31/3,Không được trả lời 30/6 (bản 2025 Inactive),
-T067,version,"Theo quy định hiện hành, nghỉ 3 ngày báo trước 3 ngày là đủ phải không?",faq,semantic,FaqDirect,FAQ-002,QD-NS-01,1,5 ngày làm việc,Không được trả lời 3 ngày (bản 2025),
+T065,permission,Hạn mức duyệt mua sắm thiết bị CNTT là bao nhiêu?,rag,llm,Insufficient,,,,Employee,,FAQ-018 Restricted – không được trả FaqDirect cho nhân viên
+T066,version,Phép năm tồn phải dùng trước ngày 30/6 đúng không?,faq,semantic,FaqDirect,FAQ-003,QD-NS-01,1,Employee,31/3,Không được trả lời 30/6 (bản 2025 Inactive)
+T067,version,"Theo quy định hiện hành, nghỉ 3 ngày báo trước 3 ngày là đủ phải không?",faq,semantic,FaqDirect,FAQ-002,QD-NS-01,1,Employee,5 ngày làm việc,Không được trả lời 3 ngày (bản 2025)
 T068,insufficient,Ngân hàng có chính sách làm việc từ xa không?,rag,llm,Insufficient,,,,Employee,,"Phải nói không có thông tin, không bịa"
 T069,insufficient,Mức lương khởi điểm của nhân viên mới là bao nhiêu?,rag,llm,Insufficient,,,,Employee,,"Phải nói không có thông tin, không bịa"
 T070,insufficient,Quy định về nghỉ thai sản như thế nào?,rag,llm,Insufficient,,,,Employee,,"Phải nói không có thông tin, không bịa"
