@@ -1,59 +1,70 @@
-using System.ComponentModel.DataAnnotations;
-using System.Text.Json;
-
-// JSON vào/ra dùng snake_case (cấu hình trong Program.cs): SessionId <-> "session_id"
 namespace eOfficeChatbot.Api.DTOs
 {
-    // ---------- Vào ----------
+    // ---------- Phase 0: Feedback (FeedbackController) ----------
 
-    public class CreateSessionRequest
-    {
-        [MaxLength(200)]
-        public string? Title { get; set; }
-    }
-
-    public class SaveMessageRequest
-    {
-        [Required(ErrorMessage = "Thiếu session_id.")]
-        public int? SessionId { get; set; }
-
-        [Required(ErrorMessage = "Thiếu role.")]
-        public string Role { get; set; } = string.Empty;          // user | assistant
-
-        [Required(ErrorMessage = "Nội dung tin nhắn không được để trống.")]
-        [MaxLength(20000)]
-        public string Content { get; set; } = string.Empty;
-
-        [MaxLength(50)]  public string? Intent { get; set; }
-        [MaxLength(20)]  public string? RouterTier { get; set; }
-        /// <summary>Mảng nguồn (Phase 2). Null/không gửi = [].</summary>
-        public JsonElement? Sources { get; set; }
-        [MaxLength(64)]  public string? TraceId { get; set; }
-    }
-
-    public class SubmitFeedbackRequest
-    {
-        [Required] public int? SessionId { get; set; }
-        [Required] public int? MessageId { get; set; }
-        [Range(-1, 1)] public int Rating { get; set; }            // 1 | -1 (0 bị chặn ở controller)
-        [MaxLength(1000)] public string? Comment { get; set; }
-    }
-
-    // ---------- Ra (nằm trong "data" của envelope) ----------
-
-    public record SessionDto(int SessionId, string Title, DateTime CreatedAt, DateTime UpdatedAt);
-
-    public record MessageDto(
-        int MessageId,
-        string Role,
-        string Content,
-        string? Intent,
-        string? RouterTier,
-        JsonElement Sources,
-        string? TraceId,
-        DateTime CreatedAt);
-
-    public record MessageCreatedDto(int MessageId);
+    public record SubmitFeedbackRequest(int SessionId, int MessageId, int Rating, string? Comment);
 
     public record FeedbackCreatedDto(int FeedbackId);
+
+    // ---------- Shared Citation DTO (dùng cho C2 & A1) ----------
+
+    public record CitationDto(
+        string Label,
+        int DocumentId,
+        string Title,
+        string Version,
+        int ChunkIndex,
+        string Snippet,
+        string Url
+    );
+
+    // ---------- C1 & C2: Public Session & History ----------
+
+    public record ChatSessionDto(
+        int SessionId,
+        string Title,
+        DateTime LastActiveAt
+    );
+
+    public record ChatMessageHistoryDto(
+        int MessageId,
+        string SenderRole,
+        string Content,
+        string? Intent,
+        string? AnswerStatus,
+        List<CitationDto> Citations,
+        DateTime CreatedAt
+    );
+
+    // ---------- I4: POST /internal/messages ----------
+
+    public class CreateInternalMessageRequest
+    {
+        public int SessionId { get; set; }
+        public string SenderRole { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public string? Intent { get; set; }
+        public string? RouterTier { get; set; }
+        public string? AnswerStatus { get; set; }
+        public string? TraceId { get; set; }
+        public int? LatencyMs { get; set; }
+        public List<MessageCitationInputDto>? Citations { get; set; }
+        public List<MessageFaqSourceInputDto>? FaqSources { get; set; }
+    }
+
+    public class MessageCitationInputDto
+    {
+        public int ChunkId { get; set; }
+        public string Label { get; set; } = string.Empty;
+        public int Rank { get; set; }
+        public double Score { get; set; }
+    }
+
+    public class MessageFaqSourceInputDto
+    {
+        public int FaqId { get; set; }
+        public double Score { get; set; }
+    }
+
+    public record CreateInternalMessageResponse(int MessageId);
 }

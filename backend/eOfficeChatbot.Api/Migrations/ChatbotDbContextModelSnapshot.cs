@@ -30,6 +30,10 @@ namespace eOfficeChatbot.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AnswerStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -43,6 +47,9 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("LatencyMs")
+                        .HasColumnType("int");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -52,11 +59,11 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
-                    b.Property<int>("SessionId")
+                    b.Property<int>("SeqNo")
                         .HasColumnType("int");
 
-                    b.Property<string>("SourcesJson")
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int>("SessionId")
+                        .HasColumnType("int");
 
                     b.Property<string>("TraceId")
                         .HasMaxLength(64)
@@ -65,6 +72,9 @@ namespace eOfficeChatbot.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("SessionId", "CreatedAt");
+
+                    b.HasIndex("SessionId", "SeqNo")
+                        .IsUnique();
 
                     b.ToTable("ChatMessages", null, t =>
                         {
@@ -85,6 +95,15 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
 
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("ThreadId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -100,7 +119,11 @@ namespace eOfficeChatbot.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "UpdatedAt");
+                    b.HasIndex("ThreadId")
+                        .IsUnique()
+                        .HasFilter("[ThreadId] IS NOT NULL");
+
+                    b.HasIndex("UserId", "IsDeleted", "UpdatedAt");
 
                     b.ToTable("ChatSessions", (string)null);
                 });
@@ -420,6 +443,52 @@ namespace eOfficeChatbot.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageCitation", b =>
+                {
+                    b.Property<int>("MessageId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ChunkId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CitationLabel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("int");
+
+                    b.Property<double>("Score")
+                        .HasColumnType("float");
+
+                    b.HasKey("MessageId", "ChunkId");
+
+                    b.HasIndex("ChunkId");
+
+                    b.HasIndex("MessageId", "Rank");
+
+                    b.ToTable("MessageCitations", (string)null);
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageFaqSource", b =>
+                {
+                    b.Property<int>("MessageId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FaqId")
+                        .HasColumnType("int");
+
+                    b.Property<double>("MatchScore")
+                        .HasColumnType("float");
+
+                    b.HasKey("MessageId", "FaqId");
+
+                    b.HasIndex("FaqId");
+
+                    b.ToTable("MessageFaqSources", (string)null);
+                });
+
             modelBuilder.Entity("eOfficeChatbot.Api.Models.ChatMessage", b =>
                 {
                     b.HasOne("eOfficeChatbot.Api.Models.ChatSession", "Session")
@@ -481,6 +550,51 @@ namespace eOfficeChatbot.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("KnowledgeDocument");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageCitation", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.DocumentChunk", "Chunk")
+                        .WithMany()
+                        .HasForeignKey("ChunkId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("eOfficeChatbot.Api.Models.ChatMessage", "Message")
+                        .WithMany("Citations")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Chunk");
+
+                    b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageFaqSource", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.Faq", "Faq")
+                        .WithMany()
+                        .HasForeignKey("FaqId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("eOfficeChatbot.Api.Models.ChatMessage", "Message")
+                        .WithMany("FaqSources")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Faq");
+
+                    b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.ChatMessage", b =>
+                {
+                    b.Navigation("Citations");
+
+                    b.Navigation("FaqSources");
                 });
 
             modelBuilder.Entity("eOfficeChatbot.Api.Models.ChatSession", b =>
