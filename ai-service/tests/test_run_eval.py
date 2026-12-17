@@ -46,15 +46,21 @@ def test_judge_citation_chi_tinh_cau_rag_co_tai_lieu():
 def test_compute_metrics():
     recs = [
         {"route_ok": True, "tier_ok": True, "status_ok": True, "citation_ok": True,
-         "key_facts_ok": True, "latency_ms": 100, "intent": "faq", "answer_status": "FaqDirect"},
+         "key_facts_ok": True, "latency_ms": 100, "intent": "faq", "answer_status": "FaqDirect",
+         "expected_answer_status": "FaqDirect"},
         {"route_ok": False, "tier_ok": False, "status_ok": False, "citation_ok": False,
-         "key_facts_ok": None, "latency_ms": 900, "intent": "rag", "answer_status": "Answered"},
+         "key_facts_ok": None, "latency_ms": 900, "intent": "rag", "answer_status": "Answered",
+         "expected_answer_status": "Answered"},
         {"route_ok": True, "tier_ok": True, "status_ok": True, "citation_ok": None,
-         "key_facts_ok": None, "latency_ms": None, "intent": "other", "answer_status": "Error"},
+         "key_facts_ok": None, "latency_ms": None, "intent": "other", "answer_status": "Error",
+         "expected_answer_status": "Refused"},
     ]
     m = compute_metrics(recs)
     assert round(m["route_acc"], 3) == 0.667 and m["citation_acc"] == 0.5 and m["citation_n"] == 2
     assert m["faq_avg"] == 100 and m["rag_avg"] == 900 and m["p50"] == 500 and m["errors"] == 1
+    # 2 câu đã trả lời, 1 câu RAG trích sai tài liệu -> 50% không có căn cứ
+    assert m["answered_n"] == 2 and m["ungrounded_n"] == 1 and m["ungrounded_rate"] == 0.5
+    assert m["flows"]["FAQ khớp trực tiếp (FaqDirect)"] == (1, 100, 100)
 
 
 def test_ask_goi_chat_that_qua_testclient(monkeypatch):

@@ -232,8 +232,26 @@ def compute_metrics(records: list[dict]) -> dict:
     lat = [r["latency_ms"] for r in records if r["latency_ms"] is not None]
     lat_by = lambda intent: [r["latency_ms"] for r in records
                              if r["latency_ms"] is not None and r["intent"] == intent]
+    # Tỷ lệ trả lời không có căn cứ (mục tiêu 4.2.2: <= 10%), trên các câu hệ thống ĐÃ trả lời có nội dung:
+    #  - câu đáng lẽ phải Insufficient/Refused (thiếu dữ liệu, không có quyền, ngoài phạm vi) nhưng lại trả lời, hoặc
+    #  - câu RAG có trả lời nhưng không trích dẫn đúng tài liệu
+    answered = [r for r in records if r["answer_status"] in ANSWERED]
+    ungrounded = [r for r in answered
+                  if r["expected_answer_status"] not in ANSWERED or r["citation_ok"] is False]
+    flow = lambda pred: [r["latency_ms"] for r in records if r["latency_ms"] is not None and pred(r)]
+    flows = {
+        "FAQ khớp trực tiếp (FaqDirect)": flow(lambda r: r["answer_status"] == "FaqDirect"),
+        "FAQ tổng hợp qua LLM (FaqSynthesized)": flow(lambda r: r["answer_status"] == "FaqSynthesized"),
+        "RAG có trả lời (Answered)": flow(lambda r: r["answer_status"] == "Answered" and r["intent"] == "rag"),
+        "Thiếu căn cứ (Insufficient)": flow(lambda r: r["answer_status"] == "Insufficient"),
+        "Từ chối (Refused)": flow(lambda r: r["answer_status"] == "Refused"),
+        "Chào hỏi (greeting)": flow(lambda r: r["intent"] == "greeting"),
+    }
     return {
         "n": n,
+        "ungrounded_rate": rate([r in ungrounded for r in answered]) if answered else None,
+        "ungrounded_n": len(ungrounded), "answered_n": len(answered),
+        "flows": {k: (len(v), statistics.median(v) if v else None, pct(v, 95)) for k, v in flows.items()},
         "route_acc": rate([r["route_ok"] for r in records]),
         "tier_acc": rate([r["tier_ok"] for r in records]),
         "status_acc": rate([r["status_ok"] for r in records]),
@@ -287,9 +305,20 @@ def report(env: dict, m: dict, cats: dict, mon: ResourceMonitor, wrong: list[dic
               f"| Thời gian phản hồi p95 (ms) | Phân vị 95 latency_ms | {fmt_ms(m['p95'])} | |",
               f"| Latency trung bình FAQ (ms) | Trung bình các câu route=faq | {fmt_ms(m['faq_avg'])} | |",
               f"| Latency trung bình RAG (ms) | Trung bình các câu route=rag | {fmt_ms(m['rag_avg'])} | |",
+              f"| Tỷ lệ trả lời không có căn cứ | Câu đã trả lời nhưng lẽ ra phải Insufficient/Refused, "
+              f"hoặc RAG trích sai tài liệu / số câu đã trả lời | {fmt_rate(m['ungrounded_rate'])} | "
+              f"{m['ungrounded_n']}/{m['answered_n']} câu; mục tiêu ≤ 10% |",
               f"| RAM tối đa (MB) | psutil khi chạy Ollama + AI service | {ram} | {ram_note} |",
               f"| CPU trung bình (%) | psutil | {cpu} | toàn máy |",
               "", f"Lỗi (HTTP ≠ 200 hoặc Error): {m['errors']}/{m['n']}", "",
+              "## Thời gian phản hồi theo luồng (so với mục tiêu Mục 4.2.2)", "",
+              "| Luồng | Số câu | p50 (ms) | p95 (ms) | Mục tiêu |", "|---|---|---|---|---|"]
+    targets = {"FAQ khớp trực tiếp (FaqDirect)": "≤ 2.000 ms",
+               "FAQ tổng hợp qua LLM (FaqSynthesized)": "p95 ≤ 8.000 ms",
+               "RAG có trả lời (Answered)": "p95 ≤ 15.000 ms"}
+    lines += [f"| {k} | {cnt} | {fmt_ms(p50)} | {fmt_ms(p95)} | {targets.get(k, '–')} |"
+              for k, (cnt, p50, p95) in m["flows"].items()]
+    lines += ["",
               "## Theo nhóm câu (route + trạng thái đúng)", "", "| Nhóm | Đúng / tổng |", "|---|---|"]
     lines += [f"| {c} | {ok}/{tot} |" for c, (ok, tot) in sorted(cats.items())]
     if wrong:

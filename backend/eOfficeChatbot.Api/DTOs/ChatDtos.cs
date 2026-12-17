@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 namespace eOfficeChatbot.Api.DTOs
 {
     // ---------- Phase 0: Feedback (FeedbackController) ----------
@@ -40,20 +41,28 @@ namespace eOfficeChatbot.Api.DTOs
 
     public class CreateInternalMessageRequest
     {
+        [JsonPropertyName("sessionId")]
         public int SessionId { get; set; }
+        [JsonPropertyName("senderRole")]
         public string SenderRole { get; set; } = string.Empty;
         public string Content { get; set; } = string.Empty;
         public string? Intent { get; set; }
+        [JsonPropertyName("routerTier")]
         public string? RouterTier { get; set; }
+        [JsonPropertyName("answerStatus")]
         public string? AnswerStatus { get; set; }
+        [JsonPropertyName("traceId")]
         public string? TraceId { get; set; }
+        [JsonPropertyName("latencyMs")]
         public int? LatencyMs { get; set; }
         public List<MessageCitationInputDto>? Citations { get; set; }
+        [JsonPropertyName("faqSources")]
         public List<MessageFaqSourceInputDto>? FaqSources { get; set; }
     }
 
     public class MessageCitationInputDto
     {
+        [JsonPropertyName("chunkId")]
         public int ChunkId { get; set; }
         public string Label { get; set; } = string.Empty;
         public int Rank { get; set; }
@@ -62,6 +71,7 @@ namespace eOfficeChatbot.Api.DTOs
 
     public class MessageFaqSourceInputDto
     {
+        [JsonPropertyName("faqId")]
         public int FaqId { get; set; }
         public double Score { get; set; }
     }
