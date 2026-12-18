@@ -6,6 +6,11 @@
     </button>
     <h3 class="sidebar-heading">Các phiên gần đây</h3>
     <div class="session-list">
+      <div class="sidebar-message" *ngIf="isLoadingSessions">Đang tải phiên…</div>
+      <div class="sidebar-message" *ngIf="!isLoadingSessions && sessionsLoadFailed">Không thể tải danh sách phiên.</div>
+      <div class="sidebar-message" *ngIf="!isLoadingSessions && !sessionsLoadFailed && !sessions.length">
+        Chưa có phiên trò chuyện
+      </div>
       <button
         *ngFor="let session of sessions"
         type="button"
@@ -55,6 +60,17 @@
           <mat-icon>smart_toy</mat-icon>
         </div>
         <div class="bubble-content">
+          <div
+            class="answer-status"
+            [class.insufficient]="chat.answerStatus?.toLowerCase() === 'insufficient'"
+            [class.refused]="chat.answerStatus?.toLowerCase() === 'refused'"
+            [class.answer-error]="chat.answerStatus?.toLowerCase() === 'error'"
+            *ngIf="(chat.role === 'assistant' || chat.senderRole === 'assistant') && answerStatusMessage(chat.answerStatus)">
+            <mat-icon>
+              {{ chat.answerStatus?.toLowerCase() === 'insufficient' ? 'info_outline' : 'error_outline' }}
+            </mat-icon>
+            <span>{{ answerStatusMessage(chat.answerStatus) }}</span>
+          </div>
           <markdown [data]="chat.content"></markdown>
           <section class="citations" *ngIf="chat.citations?.length" aria-label="Trích dẫn">
             <div class="citations-heading">
@@ -68,10 +84,14 @@
                 [href]="citation.url"
                 target="_blank"
                 rel="noopener noreferrer">
+                <span class="citation-label" *ngIf="citation.label">{{ citation.label }}</span>
                 {{ citation.title }}
               </a>
               <ng-template #citationTitle>
-                <span class="citation-link">{{ citation.title }}</span>
+                <span class="citation-link">
+                  <span class="citation-label" *ngIf="citation.label">{{ citation.label }}</span>
+                  {{ citation.title }}
+                </span>
               </ng-template>
               <div class="citation-version" *ngIf="citation.version">Phiên bản {{ citation.version }}</div>
               <p class="citation-snippet">{{ citation.snippet }}</p>
@@ -79,9 +99,12 @@
           </section>
           <div class="sources" *ngIf="!chat.citations?.length && chat.sources?.length">
             <div class="sources-title">Nguồn tham khảo</div>
-            <a *ngFor="let source of chat.sources" [href]="source.url || '#'" target="_blank" rel="noopener noreferrer">
-              {{ source.title }}
-            </a>
+            <ng-container *ngFor="let source of chat.sources">
+              <a *ngIf="source.url; else sourceTitle" [href]="source.url" target="_blank" rel="noopener noreferrer">
+                {{ source.title }}
+              </a>
+              <ng-template #sourceTitle><span class="source-title">{{ source.title }}</span></ng-template>
+            </ng-container>
           </div>
         </div>
         <div class="avatar" *ngIf="chat.role === 'user' || chat.senderRole === 'user'">
@@ -99,6 +122,27 @@
     </div>
 
     <div class="chat-input-box">
+      <div class="chat-input-toolbar">
+        <input
+          #documentPicker
+          class="document-picker"
+          type="file"
+          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          (change)="onDocumentSelected($event)"
+          aria-label="Chọn tài liệu PDF hoặc DOCX"/>
+        <button
+          mat-stroked-button
+          type="button"
+          class="document-button"
+          [disabled]="isSending || isLoadingHistory"
+          (click)="documentPicker.click()">
+          <mat-icon>attach_file</mat-icon>
+          <span>{{ selectedDocumentName ? 'Đổi tài liệu' : 'Chọn tài liệu' }}</span>
+        </button>
+        <span class="selected-document" *ngIf="selectedDocumentName" [title]="selectedDocumentName">
+          {{ selectedDocumentName }}
+        </span>
+      </div>
       <mat-form-field appearance="outline" class="input-field">
         <mat-label>Nhập câu hỏi hành chính hoặc mã hồ sơ cần tra cứu...</mat-label>
         <input
@@ -107,9 +151,26 @@
           (keyup.enter)="sendMessage()"
           placeholder="Nhập câu hỏi hành chính"
           [disabled]="isSending || isLoadingHistory"/>
-        <button mat-icon-button matSuffix color="primary" (click)="sendMessage()"
+        <button
+                *ngIf="!isSending"
+                mat-icon-button
+                matSuffix
+                color="primary"
+                type="button"
+                aria-label="Gửi tin nhắn"
+                (click)="sendMessage()"
                 [disabled]="isSending || isLoadingHistory || !message.trim()">
           <mat-icon>send</mat-icon>
+        </button>
+        <button
+                *ngIf="isSending"
+                mat-icon-button
+                matSuffix
+                color="warn"
+                type="button"
+                aria-label="Dừng phản hồi"
+                (click)="stopResponse()">
+          <mat-icon>stop</mat-icon>
         </button>
       </mat-form-field>
     </div>

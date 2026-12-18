@@ -20,7 +20,12 @@ namespace EOffice.Mock.Data
 
         private static void SeedBaseData(EOfficeMockDbContext context)
         {
+            context.Database.CreateExecutionStrategy().Execute(() => SeedBaseDataWithTransaction(context));
+        }
 
+        private static void SeedBaseDataWithTransaction(EOfficeMockDbContext context)
+        {
+            context.ChangeTracker.Clear();
             using var transaction = context.Database.BeginTransaction();
             try
             {
@@ -316,6 +321,12 @@ namespace EOffice.Mock.Data
 
         public static void SyncDocumentsFromCsv(EOfficeMockDbContext context, IConfiguration cfg, ILogger logger)
         {
+            context.Database.CreateExecutionStrategy().Execute(() => SyncDocumentsFromCsvWithTransaction(context, cfg, logger));
+        }
+
+        private static void SyncDocumentsFromCsvWithTransaction(EOfficeMockDbContext context, IConfiguration cfg, ILogger logger)
+        {
+            context.ChangeTracker.Clear();
             var csvPath = Path.Combine(ResolveDataRoot(cfg), "documents.csv");
             if (!File.Exists(csvPath))
             {
