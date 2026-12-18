@@ -58,6 +58,13 @@
       overflow-y: auto;
     }
 
+    .sidebar-message {
+      padding: 8px;
+      color: #aebfd5;
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
     .session-item {
       width: 100%;
       min-height: 40px;
@@ -339,6 +346,40 @@
         border-radius: 3px;
         box-shadow: 0 1px 2px rgba(27, 49, 79, 0.04);
 
+        .answer-status {
+          margin-bottom: 10px;
+          padding: 8px 10px;
+          display: flex;
+          align-items: flex-start;
+          gap: 7px;
+          border: 1px solid #d5e3f2;
+          border-radius: 3px;
+          background: #f2f7fc;
+          color: #315d89;
+          font-size: 11px;
+          line-height: 1.5;
+
+          mat-icon {
+            width: 16px;
+            height: 16px;
+            flex: 0 0 16px;
+            font-size: 16px;
+          }
+
+          &.insufficient {
+            border-color: #ead9a7;
+            background: #fffaf0;
+            color: #80621a;
+          }
+
+          &.refused,
+          &.answer-error {
+            border-color: #f0caca;
+            background: #fff5f5;
+            color: #9f2833;
+          }
+        }
+
         .sources {
           margin-top: 10px;
           padding-top: 8px;
@@ -355,6 +396,13 @@
             display: block;
             margin-top: 3px;
             color: #244a83;
+            font-size: 11px;
+          }
+
+          .source-title {
+            display: block;
+            margin-top: 3px;
+            color: #52647a;
             font-size: 11px;
           }
         }
@@ -414,6 +462,11 @@
             font-size: 11px;
             font-weight: 600;
             text-decoration: none;
+
+            .citation-label {
+              color: #718096;
+              font-weight: 500;
+            }
 
             &:hover {
               text-decoration: underline;
@@ -486,6 +539,39 @@
     padding: 12px 20px;
     border-top: 1px solid #dfe6ef;
     background: #fff;
+
+    .chat-input-toolbar {
+      min-height: 34px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .document-picker {
+      display: none;
+    }
+
+    .document-button {
+      min-height: 32px;
+      border-color: #c8d3e0;
+      border-radius: 3px;
+      color: #244a83;
+      font-size: 11px;
+
+      mat-icon {
+        margin-right: 4px;
+        font-size: 18px;
+      }
+    }
+
+    .selected-document {
+      overflow: hidden;
+      color: #64748b;
+      font-size: 11px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     .input-field {
       width: 100%;

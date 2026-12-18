@@ -19,8 +19,14 @@ var cfg = builder.Configuration;
 // 1. EOfficeMockDb
 var connStr = cfg.GetConnectionString("EOfficeMockDb")
     ?? throw new InvalidOperationException("Thiếu ConnectionStrings:EOfficeMockDb (đặt ConnectionStrings__EOfficeMockDb trong .env).");
-builder.Services.AddDbContext<EOfficeMockDbContext>(o => o.UseSqlServer(connStr));
+builder.Services.AddDbContext<EOfficeMockDbContext>(o =>
+    o.UseSqlServer(connStr, sql => sql.EnableRetryOnFailure()));
+var csb = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connStr);
 
+Console.WriteLine($"Server: {csb.DataSource}");
+Console.WriteLine($"Encrypt: {csb.Encrypt}");
+Console.WriteLine($"TrustServerCertificate: {csb.TrustServerCertificate}");
+Console.WriteLine($"User: {csb.UserID}");
 // 2. JWT – Mock vừa ký token (AuthController) vừa kiểm token. Ưu tiên Jwt:* (user-secrets), sau đó JWT_* (.env)
 var jwtKey = cfg["Jwt:Key"] ?? cfg["JWT_KEY"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)

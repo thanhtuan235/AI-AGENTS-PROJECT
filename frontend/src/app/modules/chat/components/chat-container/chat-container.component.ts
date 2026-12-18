@@ -1,9 +1,11 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { AuthService } from '../../../../core/services/auth.service';
 import { AuthUser } from '../../../../core/models/auth.models';
 import { apiErrorMessage } from '../../../../core/models/api.models';
+import { environment } from '../../../../../environments/environment';
 import { ChatApiService } from '../../services/chat-api.service';
 import { SessionApiService } from '../../services/session-api.service';
 import { ChatApiResponse, ChatHistoryMessage, ChatSession } from '../../chat.models';
@@ -13,13 +15,17 @@ import { ChatApiResponse, ChatHistoryMessage, ChatSession } from '../../chat.mod
   templateUrl: './chat-container.component.html',
   styleUrls: ['./chat-container.component.scss']
 })
-export class ChatContainerComponent implements OnInit {
+export class ChatContainerComponent implements OnInit, OnDestroy {
   messages: ChatHistoryMessage[] = [];
   sessions: ChatSession[] = [];
   message = '';
+  selectedDocumentName = '';
   isSending = false;
+  isLoadingSessions = false;
+  sessionsLoadFailed = false;
   isLoadingHistory = false;
   errorMessage = '';
+  private sendSubscription: Subscription | null = null;
   /** null = phiên mới chưa gửi tin nào; AI Service tạo phiên khi nhận tin đầu tiên. */
   currentSessionId: number | null = null;
 
@@ -32,6 +38,12 @@ export class ChatContainerComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadSessions();
+  }
+
+  ngOnDestroy(): void {
+    if (this.sendSubscription) {
+      this.sendSubscription.unsubscribe();
+    }
   }
 
   get user(): AuthUser | null {
@@ -49,8 +61,12 @@ export class ChatContainerComponent implements OnInit {
   }
 
   loadSessions(): void {
+    this.isLoadingSessions = true;
+    this.sessionsLoadFailed = false;
     this.sessionApi.list().subscribe(
       (sessions) => {
+        this.isLoadingSessions = false;
+        this.sessionsLoadFailed = false;
         this.sessions = sessions;
         const storedId = Number(localStorage.getItem(this.storageKey));
         const session = sessions.find((s) => s.session_id === storedId) || sessions[0];
@@ -61,8 +77,10 @@ export class ChatContainerComponent implements OnInit {
         }
       },
       (error: HttpErrorResponse) => {
-        this.errorMessage = apiErrorMessage(error, 'Không thể tải danh sách phiên trò chuyện.');
+        this.isLoadingSessions = false;
+        this.sessionsLoadFailed = true;
         this.newChat();
+        this.errorMessage = this.sessionErrorMessage(error, 'Không thể tải danh sách phiên trò chuyện.');
       }
     );
   }
@@ -71,6 +89,7 @@ export class ChatContainerComponent implements OnInit {
   newChat(): void {
     this.currentSessionId = null;
     this.messages = [];
+    this.isLoadingHistory = false;
     this.errorMessage = '';
     localStorage.removeItem(this.storageKey);
   }
@@ -87,13 +106,27 @@ export class ChatContainerComponent implements OnInit {
 
     this.sessionApi.getMessages(session.session_id).subscribe(
       (messages) => {
-        this.messages = messages;
+        if (this.currentSessionId !== session.session_id) {
+          return;
+        }
+        this.messages = messages.map((message) => ({
+          ...message,
+          citations: message.citations || [],
+          sources: message.sources || [],
+        }));
         this.isLoadingHistory = false;
         this.scrollConversationToBottom();
       },
       (error: HttpErrorResponse) => {
-        this.errorMessage = apiErrorMessage(error, 'Không thể tải lịch sử phiên trò chuyện.');
+        if (this.currentSessionId !== session.session_id) {
+          return;
+        }
         this.isLoadingHistory = false;
+        if (error.status === 404) {
+          this.sessions = this.sessions.filter((item) => item.session_id !== session.session_id);
+          this.newChat();
+        }
+        this.errorMessage = this.sessionErrorMessage(error, 'Không thể tải lịch sử phiên trò chuyện.');
       }
     );
   }
@@ -110,14 +143,16 @@ export class ChatContainerComponent implements OnInit {
     this.errorMessage = '';
     this.scrollConversationToBottom();
 
-    this.chatApi.send(question, this.currentSessionId).subscribe(
+    const request = this.chatApi.send(question, this.currentSessionId).subscribe(
       (res) => {
         this.onAnswer(question, res);
         this.isSending = false;
+        this.sendSubscription = null;
         this.scrollConversationToBottom();
       },
       (error: HttpErrorResponse) => {
         this.isSending = false;
+        this.sendSubscription = null;
         // Bỏ tin vừa thêm và trả lại ô nhập để người dùng gửi lại
         this.messages.pop();
         this.message = question;
@@ -129,11 +164,28 @@ export class ChatContainerComponent implements OnInit {
           this.message = question;
           this.errorMessage = 'Phiên trò chuyện không còn tồn tại, đã chuyển sang phiên mới. Vui lòng gửi lại.';
         } else if (error.status !== 401) {           // 401 đã được ErrorInterceptor đưa về /login
-          this.errorMessage = apiErrorMessage(error, 'Không thể kết nối dịch vụ trợ lý.');
+          this.errorMessage = this.chatErrorMessage(error, 'Không thể kết nối dịch vụ trợ lý.');
         }
         this.scrollConversationToBottom();
       }
     );
+    this.sendSubscription = request.closed ? null : request;
+  }
+
+  stopResponse(): void {
+    if (this.sendSubscription) {
+      this.sendSubscription.unsubscribe();
+      this.sendSubscription = null;
+    }
+    this.isSending = false;
+    this.errorMessage = 'Đã dừng phản hồi.';
+  }
+
+  onDocumentSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files && input.files.length ? input.files[0] : null;
+    this.selectedDocumentName = file ? file.name : '';
+    input.value = '';
   }
 
   private onAnswer(question: string, res: ChatApiResponse): void {
@@ -167,9 +219,45 @@ export class ChatContainerComponent implements OnInit {
       role: 'assistant',
       content: res.answer,
       intent: res.intent,
+      answerStatus: res.answerStatus,
       citations: res.citations || [],
       sources: res.sources || [],
     });
+  }
+
+  answerStatusMessage(status?: string | null): string | null {
+    switch ((status || '').toLowerCase()) {
+      case 'insufficient':
+        return 'Chưa tìm thấy đủ thông tin để trả lời chính xác. Bạn có thể bổ sung chi tiết hoặc thử cách hỏi khác.';
+      case 'refused':
+        return 'Yêu cầu này nằm ngoài phạm vi hỗ trợ của trợ lý eOffice.';
+      case 'error':
+        return 'Trợ lý gặp sự cố khi xử lý yêu cầu. Vui lòng thử lại sau.';
+      default:
+        return null;
+    }
+  }
+
+  private chatErrorMessage(error: HttpErrorResponse, fallback: string): string {
+    switch (error.status) {
+      case 400:
+        return apiErrorMessage(error, 'Yêu cầu không hợp lệ. Vui lòng kiểm tra nội dung và thử lại.');
+      case 404:
+        return apiErrorMessage(error, 'Không tìm thấy phiên trò chuyện hoặc dữ liệu yêu cầu.');
+      case 500:
+        return apiErrorMessage(error, 'Máy chủ gặp lỗi khi xử lý yêu cầu. Vui lòng thử lại sau.');
+      case 503:
+        return apiErrorMessage(error, 'Dịch vụ hiện tạm thời không khả dụng. Vui lòng thử lại sau.');
+      default:
+        return apiErrorMessage(error, fallback);
+    }
+  }
+
+  private sessionErrorMessage(error: HttpErrorResponse, fallback: string): string {
+    if (error.status === 0) {
+      return `Không thể kết nối Chatbot Backend tại ${environment.backendUrl}. Vui lòng khởi động dịch vụ rồi thử lại.`;
+    }
+    return this.chatErrorMessage(error, fallback);
   }
 
   private scrollConversationToBottom(): void {
