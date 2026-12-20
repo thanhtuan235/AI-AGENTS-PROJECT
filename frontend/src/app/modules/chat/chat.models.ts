@@ -21,7 +21,7 @@ export interface ChatCitation {
   version: string;
   chunkIndex: number;
   snippet: string;
-  url: string;
+  url: string | null;
 }
 
 export interface ChatHistoryMessage {
