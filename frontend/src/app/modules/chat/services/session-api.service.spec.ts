@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { environment } from '../../../../environments/environment';
-import { ChatSession } from '../chat.models';
+import { ChatHistoryMessage, ChatSession } from '../chat.models';
 import { SessionApiService } from './session-api.service';
 
 describe('SessionApiService', () => {
@@ -34,6 +34,35 @@ describe('SessionApiService', () => {
       session_id: 42,
       title: 'Nghỉ phép',
       updated_at: '2026-12-18T07:00:00Z',
+    }]);
+  });
+
+  it('maps the backend camelCase message fields to the chat model', () => {
+    let messages: ChatHistoryMessage[] | undefined;
+    service.getMessages(42).subscribe((result) => messages = result);
+
+    http.expectOne(`${environment.backendUrl}/api/chatbot/sessions/42/messages`).flush({
+      success: true,
+      data: [{
+        messageId: 8,
+        senderRole: 'assistant',
+        content: 'Chưa đủ dữ liệu.',
+        intent: 'rag',
+        answerStatus: 'Insufficient',
+        citations: [],
+        createdAt: '2026-12-18T07:00:00Z',
+      }],
+      error: null,
+    });
+
+    expect(messages).toEqual([{
+      message_id: 8,
+      senderRole: 'assistant',
+      content: 'Chưa đủ dữ liệu.',
+      intent: 'rag',
+      answerStatus: 'Insufficient',
+      citations: [],
+      created_at: '2026-12-18T07:00:00Z',
     }]);
   });
 });

@@ -4,13 +4,24 @@ import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { environment } from '../../../../environments/environment';
 import { ApiEnvelope } from '../../../core/models/api.models';
-import { ChatHistoryMessage, ChatSession } from '../chat.models';
+import { ChatCitation, ChatHistoryMessage, ChatSession } from '../chat.models';
 import { SKIP_ERROR_SNACKBAR } from '../../../core/interceptors/error.interceptor';
 
 interface ChatSessionResponse {
   sessionId: number;
   title: string;
   lastActiveAt: string;
+}
+
+/** C2: BE trả camelCase. */
+interface ChatMessageResponse {
+  messageId: number;
+  senderRole: 'user' | 'assistant';
+  content: string;
+  intent: string | null;
+  answerStatus: string | null;
+  citations: ChatCitation[];
+  createdAt: string;
 }
 
 /** Phiên chat ở Chatbot Backend (5100). Chỉ đọc: tạo phiên + lưu tin do AI Service làm. */
@@ -36,7 +47,15 @@ export class SessionApiService {
 
   getMessages(sessionId: number): Observable<ChatHistoryMessage[]> {
     return this.http
-      .get<ApiEnvelope<ChatHistoryMessage[]>>(`${this.baseUrl}/${sessionId}/messages`, { headers: SILENT })
-      .pipe(map((res) => res.data || []));
+      .get<ApiEnvelope<ChatMessageResponse[]>>(`${this.baseUrl}/${sessionId}/messages`, { headers: SILENT })
+      .pipe(map((res) => (res.data || []).map((message) => ({
+        message_id: message.messageId,
+        senderRole: message.senderRole,
+        content: message.content,
+        intent: message.intent,
+        answerStatus: message.answerStatus,
+        citations: message.citations || [],
+        created_at: message.createdAt,
+      }))));
   }
 }

@@ -79,7 +79,7 @@
             </div>
             <article class="citation-card" *ngFor="let citation of chat.citations">
               <a
-                *ngIf="citation.url; else citationTitle"
+                *ngIf="canOpenUrl(citation.url); else citationTitle"
                 class="citation-link"
                 [href]="citation.url"
                 target="_blank"

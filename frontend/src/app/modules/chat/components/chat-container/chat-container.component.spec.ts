@@ -112,6 +112,12 @@ describe('ChatContainerComponent', () => {
     expect(component.errorMessage).toContain('Không tìm thấy phiên trò chuyện');
   });
 
+  it('only links citations that the browser can open', () => {
+    expect(component.canOpenUrl('https://eoffice.local/van-ban/1.pdf')).toBe(true);
+    expect(component.canOpenUrl('/api/eoffice/documents/1/file')).toBe(false);
+    expect(component.canOpenUrl(null)).toBe(false);
+  });
+
   it('explains insufficient and refused answer statuses', () => {
     expect(component.answerStatusMessage('Insufficient')).toContain('Chưa tìm thấy đủ thông tin');
     expect(component.answerStatusMessage('Refused')).toContain('nằm ngoài phạm vi hỗ trợ');

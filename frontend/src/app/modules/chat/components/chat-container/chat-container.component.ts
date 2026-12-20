@@ -225,6 +225,14 @@ export class ChatContainerComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * BE trả url văn bản dạng /api/eoffice/documents/{id}/file: API nội bộ cần X-Service-Key, trình duyệt không mở được.
+   * Chỉ tạo liên kết khi url là địa chỉ http(s) đầy đủ; còn lại chỉ hiện tiêu đề.
+   */
+  canOpenUrl(url?: string | null): boolean {
+    return /^https?:\/\//i.test(url || '');
+  }
+
   answerStatusMessage(status?: string | null): string | null {
     switch ((status || '').toLowerCase()) {
       case 'insufficient':
