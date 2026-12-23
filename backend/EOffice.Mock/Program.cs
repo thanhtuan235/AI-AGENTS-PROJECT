@@ -19,8 +19,14 @@ var cfg = builder.Configuration;
 // 1. EOfficeMockDb
 var connStr = cfg.GetConnectionString("EOfficeMockDb")
     ?? throw new InvalidOperationException("Thiếu ConnectionStrings:EOfficeMockDb (đặt ConnectionStrings__EOfficeMockDb trong .env).");
-builder.Services.AddDbContext<EOfficeMockDbContext>(o => o.UseSqlServer(connStr));
+builder.Services.AddDbContext<EOfficeMockDbContext>(o =>
+    o.UseSqlServer(connStr, sql => sql.EnableRetryOnFailure()));
+var csb = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connStr);
 
+Console.WriteLine($"Server: {csb.DataSource}");
+Console.WriteLine($"Encrypt: {csb.Encrypt}");
+Console.WriteLine($"TrustServerCertificate: {csb.TrustServerCertificate}");
+Console.WriteLine($"User: {csb.UserID}");
 // 2. JWT – Mock vừa ký token (AuthController) vừa kiểm token. Ưu tiên Jwt:* (user-secrets), sau đó JWT_* (.env)
 var jwtKey = cfg["Jwt:Key"] ?? cfg["JWT_KEY"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
@@ -118,6 +124,23 @@ builder.Services.AddSwaggerGen(c =>
             Array.Empty<string>()
         }
     });
+    c.AddSecurityDefinition("ServiceKey", new OpenApiSecurityScheme
+    {
+        Name = "X-Service-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "Khóa dịch vụ nội bộ (SERVICE_KEY trong .env)"
+    });
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "ServiceKey" }
+            },
+            Array.Empty<string>()
+        }
+    });
 });
 
 var app = builder.Build();
@@ -125,7 +148,9 @@ var app = builder.Build();
 // 6. Migration + seed dữ liệu mẫu khi khởi động
 using (var scope = app.Services.CreateScope())
 {
-    DbSeeder.Seed(scope.ServiceProvider.GetRequiredService<EOfficeMockDbContext>());
+    var db = scope.ServiceProvider.GetRequiredService<EOfficeMockDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbSeeder");
+    DbSeeder.Seed(db, app.Configuration, logger);
 }
 
 app.UseMiddleware<ExceptionMiddleware>();

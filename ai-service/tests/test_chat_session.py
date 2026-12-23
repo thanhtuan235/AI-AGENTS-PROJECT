@@ -1,59 +1,39 @@
-import time
-
-import jwt
+import pytest
 from fastapi.testclient import TestClient
-from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 import app.graph.nodes as nodes
-from app.config import settings
 from app.graph.builder import graph
 from app.main import app
+from tests.helpers import header, fake_llm, fake_faq, faq_hit
+
+EOFFICE_LATER = "Luồng tool eOffice (eoffice_task) – giai đoạn sau (contract §6)"
 
 
-def header(user_id: int = 3, role: str = "Employee", dept_id: int = 1) -> dict:
-    token = jwt.encode(
-        {"sub": str(user_id), "role": role, "dept_id": dept_id,
-         "iss": settings.jwt_issuer, "aud": settings.jwt_audience,
-         "exp": int(time.time()) + 3600},
-        settings.jwt_key, algorithm="HS256",
-    )
-    return {"Authorization": f"Bearer {token}"}
+def test_tao_phien_moi_va_tra_du_truong_theo_a1(monkeypatch):
+    fake_llm(monkeypatch, ["Chào bạn!"])
 
-
-def fake_llm(monkeypatch, replies):
-    it = iter(replies)
-    monkeypatch.setattr(nodes, "get_llm",
-                        lambda temperature=0.0: FakeListChatModel(responses=[next(it)]))
-
-
-def test_tao_phien_moi_va_tra_du_truong(monkeypatch):
-    fake_llm(monkeypatch, ['{"tool_name": "list_my_requests"}'])
-
-    r = TestClient(app).post("/chat", json={"message": "danh sách đơn của tôi"}, headers=header())
+    r = TestClient(app).post("/chat", json={"message": "xin chào"}, headers=header())
 
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"message_id", "session_id", "answer", "intent",
-                         "router_tier", "sources", "trace_id"}
-    assert isinstance(body["session_id"], int)
-    assert isinstance(body["message_id"], int)
-    assert body["answer"].startswith("Bạn có 2 đơn:")
-    assert body["intent"] == "list_my_requests"
-    assert body["router_tier"] is None and body["sources"] == []
+    assert body["success"] is True and body["error"] is None
+    d = body["data"]
+    assert set(d) == {"sessionId", "messageId", "answer", "intent", "routerTier",
+                      "answerStatus", "citations", "latencyMs"}
+    assert isinstance(d["sessionId"], int) and isinstance(d["messageId"], int)
+    assert isinstance(d["latencyMs"], int) and d["citations"] == []
 
 
 def test_hai_luot_cung_phien_nho_ngu_canh(monkeypatch):
-    fake_llm(monkeypatch, ['{"tool_name": "list_my_requests"}',
-                       '{"tool_name": "chitchat"}', "Lượt 2"])
+    fake_llm(monkeypatch, ["Chào bạn", "Không có gì"])
     client, h = TestClient(app), header()
 
-    r1 = client.post("/chat", json={"message": "danh sách đơn của tôi"}, headers=h)
-    sid = r1.json()["session_id"]
-    r2 = client.post("/chat", json={"message": "cảm ơn", "session_id": sid}, headers=h)
+    r1 = client.post("/chat", json={"message": "xin chào"}, headers=h)
+    sid = r1.json()["data"]["sessionId"]
+    r2 = client.post("/chat", json={"message": "cảm ơn", "sessionId": sid}, headers=h)
 
-    assert r2.json()["session_id"] == sid
-    assert r1.json()["answer"].startswith("Bạn có 2 đơn:")
-    assert r2.json()["answer"] == "Lượt 2"            # không lặp lại answer lượt 1
+    assert r2.json()["data"]["sessionId"] == sid
+    assert r2.json()["data"]["answer"] == "Không có gì"     # không lặp lại answer lượt 1
 
     snap = graph.get_state({"configurable": {"thread_id": f"3:{sid}"}})
     assert len(snap.values["messages"]) == 4        # 2 lượt x (Human + AI)
@@ -62,11 +42,12 @@ def test_hai_luot_cung_phien_nho_ngu_canh(monkeypatch):
 
 
 def test_phien_cua_nguoi_khac_tra_404(monkeypatch):
-    fake_llm(monkeypatch, ['{"tool_name": "chitchat"}', "Chào bạn"])
+    fake_llm(monkeypatch, ["Chào bạn"])
     client = TestClient(app)
 
-    sid = client.post("/chat", json={"message": "xin chào"}, headers=header(user_id=3)).json()["session_id"]
-    r = client.post("/chat", json={"message": "đơn của tôi", "session_id": sid},
+    sid = client.post("/chat", json={"message": "xin chào"},
+                      headers=header(user_id=3)).json()["data"]["sessionId"]
+    r = client.post("/chat", json={"message": "đơn của tôi", "sessionId": sid},
                     headers=header(user_id=4))
 
     assert r.status_code == 404
@@ -80,30 +61,21 @@ def test_cau_hoi_rong_tra_400():
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "VALIDATION_ERROR"
 
+
 def test_trace_id_khi_bat_langfuse(monkeypatch):
     import app.main as main
     from app.clients import get_backend_client
 
-    fake_llm(monkeypatch, ['{"tool_name": "chitchat"}', "Chào bạn"])
+    fake_llm(monkeypatch, ["Chào bạn"])
     monkeypatch.setattr(main, "langfuse_enabled", True)
 
-    # Bắt lại trace_id mà /chat gửi sang Backend khi lưu tin trả lời
-    saved = {}
-    backend = get_backend_client()
-    original = backend.save_message
+    TestClient(app).post("/chat", json={"message": "xin chào"}, headers=header())
 
-    async def spy(token, session_id, role, content, **kw):
-        if role == "assistant":
-            saved["trace_id"] = kw.get("trace_id")
-        return await original(token, session_id, role, content, **kw)
+    saved = get_backend_client().saved
+    assert saved[-1]["senderRole"] == "assistant"
+    trace_id = saved[-1]["trace_id"]
+    assert isinstance(trace_id, str) and len(trace_id) == 32
 
-    monkeypatch.setattr(backend, "save_message", spy)
-
-    r = TestClient(app).post("/chat", json={"message": "xin chào"}, headers=header())
-
-    trace_id = r.json()["trace_id"]
-    assert isinstance(trace_id, str) and len(trace_id) == 32 
-    assert saved["trace_id"] == trace_id                       
 
 def test_thieu_token_tra_401_dinh_dang_chung():
     r = TestClient(app).post("/chat", json={"message": "xin chào"})
@@ -112,14 +84,16 @@ def test_thieu_token_tra_401_dinh_dang_chung():
                         "error": {"code": "UNAUTHORIZED", "message": "Thiếu token."}}
 
 
-def test_body_sai_tra_422_dinh_dang_chung():
-    r = TestClient(app).post("/chat", json={"session_id": "abc"}, headers=header())
-    assert r.status_code == 422
+def test_body_sai_tra_400_dinh_dang_chung():
+    r = TestClient(app).post("/chat", json={"sessionId": "abc"}, headers=header())
+    assert r.status_code == 400
     body = r.json()
     assert body["success"] is False and body["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_graph_loi_tra_500_thong_bao_chung(monkeypatch):
+    fake_faq(monkeypatch, [faq_hit(1, 0.5)])
+
     def boom(temperature=0.0):
         raise RuntimeError("Ollama chết: connection refused 127.0.0.1:11434")
     monkeypatch.setattr(nodes, "get_llm", boom)
@@ -136,55 +110,20 @@ def test_swagger_co_nut_authorize():
     schema = TestClient(app).get("/openapi.json").json()
     assert "HTTPBearer" in schema["components"]["securitySchemes"]
 
-class RecordingLLM:
-    """LLM giả ghi lại các message nhận được, để kiểm lịch sử có được đưa vào prompt."""
-    def __init__(self, replies):
-        self.replies, self.calls = iter(replies), []
 
-    async def ainvoke(self, messages):
-        from langchain_core.messages import AIMessage
-        self.calls.append(messages)
-        return AIMessage(content=next(self.replies))
+# ---------- Phase 0: tool eOffice – giữ test, bật lại ở giai đoạn sau ----------
+@pytest.mark.skip(reason=EOFFICE_LATER)
+def test_cau_noi_dung_lich_su():
+    ...
 
 
-def test_cau_noi_dung_lich_su(monkeypatch):
-    llm = RecordingLLM(['{"tool_name": "list_my_requests"}',
-                        '{"tool_name": "get_request_status", "request_id": 102}'])
-    monkeypatch.setattr(nodes, "get_llm", lambda temperature=0.0: llm)
-    client, h = TestClient(app), header()
-
-    sid = client.post("/chat", json={"message": "danh sách đơn của tôi"}, headers=h).json()["session_id"]
-    # Câu nối không có "thứ N" -> vẫn do LLM quyết định, dựa trên lịch sử
-    r = client.post("/chat", json={"message": "còn cái đơn mua màn hình thì sao?", "session_id": sid}, headers=h)
-
-    # Lượt 2: prompt nhận diện ý định có chứa câu trả lời lượt 1 (danh sách đánh số, có #102)
-    prompt_luot_2 = "\n".join(m.content for m in llm.calls[-1])
-    assert "danh sách đơn của tôi" in prompt_luot_2
-    assert "2. **#102**" in prompt_luot_2
-    # ...nên chọn đúng đơn #102
-    assert r.json()["intent"] == "get_request_status"
-    assert r.json()["answer"].startswith("Đơn #102")
-
-def test_don_thu_n_doi_bang_luat_khong_goi_llm(monkeypatch):
-    llm = RecordingLLM(['{"tool_name": "list_my_requests"}'])
-    monkeypatch.setattr(nodes, "get_llm", lambda temperature=0.0: llm)
-    client, h = TestClient(app), header()
-
-    sid = client.post("/chat", json={"message": "danh sách đơn của tôi"}, headers=h).json()["session_id"]
-
-    r = client.post("/chat", json={"message": "còn đơn thứ hai thì sao?", "session_id": sid}, headers=h).json()
-    assert r["intent"] == "get_request_status" and r["answer"].startswith("Đơn #102")
-
-    r = client.post("/chat", json={"message": "thế đơn đầu tiên?", "session_id": sid}, headers=h).json()
-    assert r["answer"].startswith("Đơn #101")
-
-    r = client.post("/chat", json={"message": "đơn thứ 5 thì sao", "session_id": sid}, headers=h).json()
-    assert "chỉ có 2 đơn" in r["answer"]
-
-    assert len(llm.calls) == 1          # chỉ lượt đầu gọi LLM
+@pytest.mark.skip(reason=EOFFICE_LATER)
+def test_don_thu_n_doi_bang_luat_khong_goi_llm():
+    ...
 
 
-def test_thu_hai_la_ngay_trong_tuan_khong_bi_bat(monkeypatch):
+def test_thu_hai_la_ngay_trong_tuan_khong_bi_bat():
+    # Hàm luật vẫn còn trong nodes.py cho giai đoạn sau
     from app.graph.nodes import _ordinal_intent
     from langchain_core.messages import AIMessage, HumanMessage
     state = {"messages": [AIMessage(content="Bạn có 2 đơn:\n1. **#101** – A\n2. **#102** – B"),

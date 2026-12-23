@@ -30,6 +30,10 @@ namespace eOfficeChatbot.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AnswerStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -43,6 +47,9 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("LatencyMs")
+                        .HasColumnType("int");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -52,11 +59,11 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
-                    b.Property<int>("SessionId")
+                    b.Property<int>("SeqNo")
                         .HasColumnType("int");
 
-                    b.Property<string>("SourcesJson")
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int>("SessionId")
+                        .HasColumnType("int");
 
                     b.Property<string>("TraceId")
                         .HasMaxLength(64)
@@ -65,6 +72,9 @@ namespace eOfficeChatbot.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("SessionId", "CreatedAt");
+
+                    b.HasIndex("SessionId", "SeqNo")
+                        .IsUnique();
 
                     b.ToTable("ChatMessages", null, t =>
                         {
@@ -85,6 +95,15 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
 
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("ThreadId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -100,9 +119,70 @@ namespace eOfficeChatbot.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "UpdatedAt");
+                    b.HasIndex("ThreadId")
+                        .IsUnique()
+                        .HasFilter("[ThreadId] IS NOT NULL");
+
+                    b.HasIndex("UserId", "IsDeleted", "UpdatedAt");
 
                     b.ToTable("ChatSessions", (string)null);
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.DocumentChunk", b =>
+                {
+                    b.Property<int>("ChunkId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ChunkId"));
+
+                    b.Property<string>("AccessLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("ChunkIndex")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("DepartmentScope")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("DocVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("KnowledgeDocId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RoleScope")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("TokenCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("ChunkId");
+
+                    b.HasIndex("IsActive", "AccessLevel");
+
+                    b.HasIndex("KnowledgeDocId", "ChunkIndex")
+                        .IsUnique();
+
+                    b.ToTable("DocumentChunks", (string)null);
                 });
 
             modelBuilder.Entity("eOfficeChatbot.Api.Models.Faq", b =>
@@ -137,9 +217,20 @@ namespace eOfficeChatbot.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("TagsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValue("[]");
+
                     b.Property<string>("Topic")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.Property<string>("VariantsJson")
                         .IsRequired()
@@ -150,14 +241,44 @@ namespace eOfficeChatbot.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Question")
+                        .IsUnique();
+
                     b.HasIndex("Status", "Topic");
 
                     b.ToTable("Faqs", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Faqs_AccessLevel", "[AccessLevel] IN ('Public','Internal','Restricted')");
+                            t.HasCheckConstraint("CK_Faqs_AccessLevel", "[AccessLevel] IN ('Public','Internal','Department','Restricted')");
 
-                            t.HasCheckConstraint("CK_Faqs_Status", "[Status] IN ('Draft','Active','Inactive')");
+                            t.HasCheckConstraint("CK_Faqs_Status", "[Status] IN ('Draft','Active','Approved','Inactive')");
                         });
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.FaqVariant", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("FaqId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("QuestionText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("VariantNo")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FaqId", "VariantNo")
+                        .IsUnique();
+
+                    b.ToTable("FaqVariants", (string)null);
                 });
 
             modelBuilder.Entity("eOfficeChatbot.Api.Models.Feedback", b =>
@@ -202,6 +323,172 @@ namespace eOfficeChatbot.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.KnowledgeDocument", b =>
+                {
+                    b.Property<int>("KnowledgeDocId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("KnowledgeDocId"));
+
+                    b.Property<string>("AccessLevel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ChunkCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DocumentCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("EffectiveDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ExpiryDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("IndexError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("IndexStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("IssuingUnit")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("LastIndexedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastSyncedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<int>("SourceDocumentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("KnowledgeDocId");
+
+                    b.HasIndex("SourceDocumentId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("KnowledgeDocuments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_KnowledgeDocuments_AccessLevel", "[AccessLevel] IN ('Public','Internal','Department','Restricted')");
+
+                            t.HasCheckConstraint("CK_KnowledgeDocuments_IndexStatus", "[IndexStatus] IN ('Pending','Indexing','Indexed','Failed')");
+                        });
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.KnowledgeDocumentAccess", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("KnowledgeDocId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("ScopeValue")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KnowledgeDocId", "ScopeType", "ScopeValue")
+                        .IsUnique();
+
+                    b.ToTable("KnowledgeDocumentAccesses", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_KnowledgeDocumentAccesses_ScopeType", "[ScopeType] IN ('Role','Department')");
+                        });
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageCitation", b =>
+                {
+                    b.Property<int>("MessageId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ChunkId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CitationLabel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("int");
+
+                    b.Property<double>("Score")
+                        .HasColumnType("float");
+
+                    b.HasKey("MessageId", "ChunkId");
+
+                    b.HasIndex("ChunkId");
+
+                    b.HasIndex("MessageId", "Rank");
+
+                    b.ToTable("MessageCitations", (string)null);
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageFaqSource", b =>
+                {
+                    b.Property<int>("MessageId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FaqId")
+                        .HasColumnType("int");
+
+                    b.Property<double>("MatchScore")
+                        .HasColumnType("float");
+
+                    b.HasKey("MessageId", "FaqId");
+
+                    b.HasIndex("FaqId");
+
+                    b.ToTable("MessageFaqSources", (string)null);
+                });
+
             modelBuilder.Entity("eOfficeChatbot.Api.Models.ChatMessage", b =>
                 {
                     b.HasOne("eOfficeChatbot.Api.Models.ChatSession", "Session")
@@ -211,6 +498,28 @@ namespace eOfficeChatbot.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("Session");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.DocumentChunk", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.KnowledgeDocument", "KnowledgeDocument")
+                        .WithMany("Chunks")
+                        .HasForeignKey("KnowledgeDocId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("KnowledgeDocument");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.FaqVariant", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.Faq", "Faq")
+                        .WithMany("Variants")
+                        .HasForeignKey("FaqId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Faq");
                 });
 
             modelBuilder.Entity("eOfficeChatbot.Api.Models.Feedback", b =>
@@ -232,9 +541,77 @@ namespace eOfficeChatbot.Api.Migrations
                     b.Navigation("Session");
                 });
 
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.KnowledgeDocumentAccess", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.KnowledgeDocument", "KnowledgeDocument")
+                        .WithMany("AccessScopes")
+                        .HasForeignKey("KnowledgeDocId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("KnowledgeDocument");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageCitation", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.DocumentChunk", "Chunk")
+                        .WithMany()
+                        .HasForeignKey("ChunkId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("eOfficeChatbot.Api.Models.ChatMessage", "Message")
+                        .WithMany("Citations")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Chunk");
+
+                    b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.MessageFaqSource", b =>
+                {
+                    b.HasOne("eOfficeChatbot.Api.Models.Faq", "Faq")
+                        .WithMany()
+                        .HasForeignKey("FaqId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("eOfficeChatbot.Api.Models.ChatMessage", "Message")
+                        .WithMany("FaqSources")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Faq");
+
+                    b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.ChatMessage", b =>
+                {
+                    b.Navigation("Citations");
+
+                    b.Navigation("FaqSources");
+                });
+
             modelBuilder.Entity("eOfficeChatbot.Api.Models.ChatSession", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.Faq", b =>
+                {
+                    b.Navigation("Variants");
+                });
+
+            modelBuilder.Entity("eOfficeChatbot.Api.Models.KnowledgeDocument", b =>
+                {
+                    b.Navigation("AccessScopes");
+
+                    b.Navigation("Chunks");
                 });
 #pragma warning restore 612, 618
         }

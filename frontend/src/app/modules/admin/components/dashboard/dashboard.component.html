@@ -49,7 +49,8 @@
         <div class="request-table">
           <div class="request-row table-head"><span>Mã hồ sơ</span><span>Nội dung</span><span>Trạng thái</span></div>
           <div class="request-row" *ngFor="let request of recentRequests">
-            <strong>{{ request.id }}</strong><span>{{ request.content }}</span><span>{{ request.status }}</span>
+            <strong>{{ request.id }}</strong><span>{{ request.content }}</span>
+            <span class="status-badge {{ request.statusClass }}">{{ request.status }}</span>
           </div>
         </div>
       </section>

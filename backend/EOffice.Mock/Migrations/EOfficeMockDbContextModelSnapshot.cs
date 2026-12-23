@@ -99,11 +99,26 @@ namespace EOffice.Mock.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("DocumentCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<DateTime>("EffectiveDate")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("ExpiryDate")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<string>("FileUrl")
                         .IsRequired()
@@ -121,6 +136,10 @@ namespace EOffice.Mock.Migrations
 
                     b.Property<int>("IssuedByDepartmentID")
                         .HasColumnType("int");
+
+                    b.Property<string>("IssuingUnit")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -159,6 +178,21 @@ namespace EOffice.Mock.Migrations
                     b.HasIndex("UploadedByUserID");
 
                     b.ToTable("Documents");
+                });
+
+            modelBuilder.Entity("EOffice.Mock.Models.DocumentDepartmentAccess", b =>
+                {
+                    b.Property<int>("DocumentID")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DepartmentID")
+                        .HasColumnType("int");
+
+                    b.HasKey("DocumentID", "DepartmentID");
+
+                    b.HasIndex("DepartmentID");
+
+                    b.ToTable("DocumentDepartmentAccesses");
                 });
 
             modelBuilder.Entity("EOffice.Mock.Models.DocumentRoleAccess", b =>
@@ -606,6 +640,25 @@ namespace EOffice.Mock.Migrations
                     b.Navigation("UploadedByUser");
                 });
 
+            modelBuilder.Entity("EOffice.Mock.Models.DocumentDepartmentAccess", b =>
+                {
+                    b.HasOne("EOffice.Mock.Models.Department", "Department")
+                        .WithMany("DocumentDepartmentAccesses")
+                        .HasForeignKey("DepartmentID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EOffice.Mock.Models.Document", "Document")
+                        .WithMany("DocumentDepartmentAccesses")
+                        .HasForeignKey("DocumentID")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Department");
+
+                    b.Navigation("Document");
+                });
+
             modelBuilder.Entity("EOffice.Mock.Models.DocumentRoleAccess", b =>
                 {
                     b.HasOne("EOffice.Mock.Models.Document", "Document")
@@ -772,6 +825,8 @@ namespace EOffice.Mock.Migrations
 
             modelBuilder.Entity("EOffice.Mock.Models.Department", b =>
                 {
+                    b.Navigation("DocumentDepartmentAccesses");
+
                     b.Navigation("IssuedDocuments");
 
                     b.Navigation("Users");
@@ -779,6 +834,8 @@ namespace EOffice.Mock.Migrations
 
             modelBuilder.Entity("EOffice.Mock.Models.Document", b =>
                 {
+                    b.Navigation("DocumentDepartmentAccesses");
+
                     b.Navigation("DocumentRoleAccesses");
                 });
 

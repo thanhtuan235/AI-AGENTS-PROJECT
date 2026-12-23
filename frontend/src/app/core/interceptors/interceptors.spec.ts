@@ -37,8 +37,8 @@ describe('JwtInterceptor + ErrorInterceptor', () => {
   afterEach(() => ctrl.verify());
 
   it('gắn Bearer cho 3 service nội bộ', () => {
-    http.get(`${environment.backendUrl}/api/chat/sessions`).subscribe();
-    const req = ctrl.expectOne(`${environment.backendUrl}/api/chat/sessions`);
+    http.get(`${environment.backendUrl}/api/chatbot/sessions`).subscribe();
+    const req = ctrl.expectOne(`${environment.backendUrl}/api/chatbot/sessions`);
     expect(req.request.headers.get('Authorization')).toBe('Bearer abc.def.ghi');
     req.flush({});
   });

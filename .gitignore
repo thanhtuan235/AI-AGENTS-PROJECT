@@ -37,3 +37,7 @@ CLAUDE.md
 !.env.example
 
 infra/sql/tests/out/
+
+# === Kết quả sinh ra khi chạy AI Service ===
+ai-service/out/
+ai-service/eval/results/

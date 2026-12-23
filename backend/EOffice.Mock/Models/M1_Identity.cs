@@ -19,6 +19,7 @@ namespace EOffice.Mock.Models
 
         public ICollection<User> Users { get; set; } = new List<User>();
         public ICollection<Document> IssuedDocuments { get; set; } = new List<Document>();
+        public ICollection<DocumentDepartmentAccess> DocumentDepartmentAccesses { get; set; } = new List<DocumentDepartmentAccess>();
     }
 
     public class Role
