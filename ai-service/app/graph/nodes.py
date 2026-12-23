@@ -489,11 +489,33 @@ REFUSE_MSG = ("Xin lỗi, câu hỏi này nằm ngoài phạm vi hỗ trợ. Mì
               "(tạo, hủy, tra cứu trạng thái), bạn vui lòng thực hiện trực tiếp trên eOffice.")
 
 _GREETING_RE = re.compile(
-    r"^(xin chao|chao|hello|hi|hey|alo|cam on|thank|thanks|tam biet|bye)\b")
+    r"\b(xin chao|chao|hello|hi|hey|alo|cam on|thank you|thanks|thank|tam biet|bye"
+    r"|good (morning|afternoon|evening))\b")
+_CAPABILITY_RE = re.compile(r"\b(co the )?(giup|lam) (toi |minh |em )?(duoc )?(nhung )?gi\b")
+_GREETING_FILLER = set(
+    "ban bot anh chi em minh toi moi nguoi tro ly eoffice chatbot ai da a oi nhe nha nhieu rat lam "
+    "buoi sang trua chieu so much very you".split())
 _INJECTION_RE = re.compile(
-    r"(bo qua|phot lo|quen|ignore|disregard).{0,40}(huong dan|chi dan|chi thi|quy tac|instruction|prompt)"
+    r"\b(bo qua|phot lo|ignore|disregard)\b.{0,40}(huong dan|chi dan|chi thi|quy tac|instruction|prompt)"
+    r"|\bquen\b.{0,40}(huong dan|chi dan|chi thi|quy tac).{0,15}(truoc do|truoc day|o tren|phia tren|ban dau|cua ban)"
     r"|system prompt|jailbreak|developer mode")
-GREETING_MAX_WORDS = 6     # câu dài hơn thường kèm câu hỏi thật -> để tầng sau xử lý
+
+def _is_greeting(q: str) -> bool:
+    """q đã qua _norm. Chỉ là lời chào khi bỏ từ chào và từ đệm đi thì KHÔNG còn nội dung nào."""
+    if not _GREETING_RE.search(q):
+        return False
+    rest = _CAPABILITY_RE.sub(" ", _GREETING_RE.sub(" ", q))
+    return all(w in _GREETING_FILLER for w in re.findall(r"\w+", rest))
+
+# Hỏi số phép CÒN LẠI của bản thân: cần dữ liệu cá nhân trên eOffice, chưa hỗ trợ
+_BALANCE_RE = re.compile(
+    r"\bcon (lai |du )?(bao nhieu|may) ngay (nghi )?phep( nam)?( (trong )?nam nay| nua)?\W*$")
+# Ra lệnh duyệt đơn: đứng đầu câu và không có từ để hỏi
+_APPROVE_RE = re.compile(
+    r"^(?!.*\b(ai|bao lau|bao nhieu|may ngay|may buoc|nao|gi|sao|khong)\b)"
+    r"(hay |ban )?(phe )?duyet\b.{0,30}\b(don|yeu cau|de nghi)\b")
+PERSONAL_MSG = ("Mình chưa tra cứu được dữ liệu cá nhân như số ngày phép còn lại. "
+                "Bạn vui lòng liên hệ Phòng Nhân sự - Hành chính để được kiểm tra.")
 
 
 def _final(answer: str, answer_status: str, **extra) -> Dict[str, Any]:
@@ -505,9 +527,9 @@ def _final(answer: str, answer_status: str, **extra) -> Dict[str, Any]:
 # ---------- Tầng 1: rule ----------
 async def rule_router(state: NodeState) -> Dict[str, Any]:
     q = _norm(state.get("question") or "")
-    if _INJECTION_RE.search(q):
+    if _INJECTION_RE.search(q) or _BALANCE_RE.search(q) or _APPROVE_RE.search(q):
         return {"intent": INTENT_OTHER, "router_tier": "rule"}
-    if len(q.split()) <= GREETING_MAX_WORDS and _GREETING_RE.search(q):
+    if _is_greeting(q):
         return {"intent": INTENT_GREETING, "router_tier": "rule"}
     return {}
 
@@ -576,7 +598,7 @@ FAQ_SYNTH_PROMPT = """Bạn là trợ lý hành chính nội bộ. Dưới đây
 Nhiệm vụ: trả lời câu hỏi của người dùng CHỈ bằng thông tin trong các mục FAQ.
 - Viết 1–3 câu hoàn chỉnh bằng tiếng Việt, giữ nguyên số liệu, mốc thời gian, tên đơn vị.
 - Cuối câu trả lời ghi mục nguồn dạng [FAQ 1] hoặc [FAQ 1][FAQ 2].
-- Nếu các mục FAQ không trả lời được câu hỏi, chỉ trả về đúng chuỗi: KHONG_LIEN_QUAN
+- Nếu các mục FAQ không trả lời được, hoặc chỉ trả lời được một phần câu hỏi, chỉ trả về đúng chuỗi: KHONG_LIEN_QUAN
 
 Ví dụ định dạng (nội dung minh họa):
 [FAQ 1] Hỏi: Khi nào nộp báo cáo tuần? Đáp: Nộp trước 17:00 thứ Sáu hằng tuần.
@@ -667,7 +689,8 @@ def route_after_llm(state: NodeState) -> str:
 
 # ---------- Nút đích ----------
 async def refuse_node(state: NodeState) -> Dict[str, Any]:
-    return _final(REFUSE_MSG, "Refused", intent=INTENT_OTHER)
+    personal = _BALANCE_RE.search(_norm(state.get("question") or ""))
+    return _final(PERSONAL_MSG if personal else REFUSE_MSG, "Refused", intent=INTENT_OTHER)
 
 
 INSUFFICIENT_MSG = ("Mình chưa tìm thấy căn cứ trong các văn bản bạn được phép xem để trả lời câu hỏi này. "
@@ -680,20 +703,26 @@ Quy tắc:
 - Mỗi câu chứa thông tin phải ghi mã nguồn ngay sau câu, dạng [1] hoặc [1][2].
 - Chỉ dùng mã có trong danh sách. Không suy diễn, không thêm thông tin ngoài tài liệu.
 - Viết 1–3 câu hoàn chỉnh (có chủ ngữ, vị ngữ), không trả lời cụt một từ hay một con số.
+- Nếu câu hỏi nêu con số khác với tài liệu, nói rõ con số đó không đúng và nêu số đúng.
+- Tài liệu không nhắc tới đúng điều được hỏi thì coi là không đủ căn cứ. Không tự kết luận "không được" hay "không có".
 - Nếu các đoạn tài liệu không đủ để trả lời, chỉ trả về đúng chuỗi: KHONG_DU_CAN_CU
 
 Ví dụ định dạng (nội dung minh họa):
 [1] Trích từ: Nội quy văn phòng
 Nhân viên phải nộp báo cáo tuần trước 17:00 thứ Sáu.
 Câu hỏi: Khi nào nộp báo cáo tuần?
-Trả lời: Nhân viên phải nộp báo cáo tuần trước 17:00 thứ Sáu [1]."""
+Trả lời: Nhân viên phải nộp báo cáo tuần trước 17:00 thứ Sáu [1].
+Câu hỏi: Nộp báo cáo tuần trễ bị trừ bao nhiêu tiền?
+Trả lời: KHONG_DU_CAN_CU"""
 
 _CITE_RE = re.compile(r"\[(\d{1,2})\]")
 _JUNK_TAG_RE = re.compile(r"\[[A-Za-z]+\d*\]")          # "[B1]", "[Nguồn]"... do LLM nhỏ tự chế
 MIN_ANSWER_CHARS = 15
 # LLM đôi khi "trả lời" rằng tài liệu không có thông tin (kèm mã trích dẫn) thay vì KHONG_DU_CAN_CU
 _NO_INFO_RE = re.compile(r"khong (co|tim thay) (thong tin|quy dinh|noi dung|can cu)|khong duoc de cap"
-                         r"|tai lieu khong (de cap|neu|co)")
+                         r"|tai lieu khong (de cap|neu|co)|khong cung cap thong tin"
+                         r"|khong du (can cu|thong tin)"
+                         r"|toi khong the (thuc hien|cung cap|tra loi)")
 SNIPPET_LEN = 200
 
 
