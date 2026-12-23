@@ -26,10 +26,9 @@ describe('AppComponent', () => {
     expect(app.title).toEqual('eoffice-chatbot-ui');
   });
 
-  it('should render title', () => {
+  it('should render router outlet', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
-    const compiled = fixture.nativeElement;
-    expect(compiled.querySelector('.content span').textContent).toContain('eoffice-chatbot-ui app is running!');
+    expect(fixture.nativeElement.querySelector('router-outlet')).toBeTruthy();
   });
 });
