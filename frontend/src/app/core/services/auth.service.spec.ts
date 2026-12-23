@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
-import { AuthService, LOGIN_URL, TOKEN_KEY } from './auth.service';
+import { AuthService, LOGIN_URL, REGISTER_URL, TOKEN_KEY } from './auth.service';
 
 /** Tạo JWT giả (chỉ cần phần payload để giải mã; chữ ký do backend kiểm). */
 export function fakeJwt(claims: object): string {
@@ -50,6 +50,19 @@ describe('AuthService', () => {
       { status: 401, statusText: 'Unauthorized' }
     );
     expect(failed).toBe(true);
+    expect(service.getToken()).toBeNull();
+  });
+
+  it('register gửi đúng dữ liệu và không tự đăng nhập', () => {
+    const body = { username: 'minh.anh', password: 'matkhau123', full_name: 'Nguyễn Minh Anh', email: 'ma@bank.local', dept_id: 2 };
+    let role = '';
+    service.register(body).subscribe((user) => (role = user.role));
+
+    const req = http.expectOne(REGISTER_URL);
+    expect(req.request.body).toEqual(body);
+    req.flush({ success: true, data: { id: 6, role: 'Employee' }, error: null }, { status: 201, statusText: 'Created' });
+
+    expect(role).toBe('Employee');
     expect(service.getToken()).toBeNull();
   });
 

@@ -73,6 +73,8 @@ SERVICE_KEY=eoffice-internal-service-key-2026`
 
 ## 📌 Các Endpoint chính trên `EOffice.Mock` (`5200`)
 - `POST /auth/login` — Đăng nhập nhận `access_token`
+- `POST /auth/register` — Đăng ký tài khoản `{ username, password, full_name, email, dept_id }`; vai trò luôn là `Employee`, trả 201
+- `GET /auth/departments` — Danh sách phòng ban cho form đăng ký (không cần token)
 - `GET /auth/me` — Kiểm tra token & lấy thông tin hồ sơ hiện tại
 - `GET /api/requests` — Danh sách đơn của người dùng hiện tại
 - `GET /api/requests/{id}` — Chi tiết đơn, các bước duyệt (`Approvals`) và lịch sử trạng thái

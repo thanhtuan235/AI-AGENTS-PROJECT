@@ -1,13 +1,12 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../../../core/services/auth.service';
 import { AuthUser } from '../../../../core/models/auth.models';
 import { apiErrorMessage } from '../../../../core/models/api.models';
 import { environment } from '../../../../../environments/environment';
 import { ChatApiService } from '../../services/chat-api.service';
-import { SessionApiService } from '../../services/session-api.service';
+import { NEW_CHAT, SessionApiService, sessionStorageKey } from '../../services/session-api.service';
 import { ChatApiResponse, ChatHistoryMessage, ChatSession } from '../../chat.models';
 
 @Component({
@@ -31,7 +30,6 @@ export class ChatContainerComponent implements OnInit, OnDestroy {
 
   constructor(
     private authService: AuthService,
-    private router: Router,
     private chatApi: ChatApiService,
     private sessionApi: SessionApiService
   ) {}
@@ -50,14 +48,8 @@ export class ChatContainerComponent implements OnInit, OnDestroy {
     return this.authService.getUser();
   }
 
-  /** Mỗi người dùng nhớ phiên đang mở riêng (tải lại trang vẫn mở đúng phiên). */
   private get storageKey(): string {
-    return `chat_session_id:${this.user ? this.user.sub : 'anon'}`;
-  }
-
-  logout(): void {
-    this.authService.logout();
-    this.router.navigate(['/login']);
+    return sessionStorageKey(this.user);
   }
 
   loadSessions(): void {
@@ -68,7 +60,12 @@ export class ChatContainerComponent implements OnInit, OnDestroy {
         this.isLoadingSessions = false;
         this.sessionsLoadFailed = false;
         this.sessions = sessions;
-        const storedId = Number(localStorage.getItem(this.storageKey));
+        const stored = localStorage.getItem(this.storageKey);
+        if (stored === NEW_CHAT) {
+          this.newChat();
+          return;
+        }
+        const storedId = Number(stored);
         const session = sessions.find((s) => s.session_id === storedId) || sessions[0];
         if (session) {
           this.openSession(session);
@@ -181,6 +178,16 @@ export class ChatContainerComponent implements OnInit, OnDestroy {
     this.errorMessage = 'Đã dừng phản hồi.';
   }
 
+  isUser(chat: ChatHistoryMessage): boolean {
+    return (chat.role || chat.senderRole) === 'user';
+  }
+
+  /** TODO: gọi API xác nhận/từ chối khi AI Service hỗ trợ pendingAction. */
+  onPendingAction(): void {
+    this.errorMessage = 'Chức năng xác nhận thao tác chưa được kết nối. Đơn chưa thay đổi.';
+    this.scrollConversationToBottom();
+  }
+
   onDocumentSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files && input.files.length ? input.files[0] : null;
@@ -222,6 +229,7 @@ export class ChatContainerComponent implements OnInit, OnDestroy {
       answerStatus: res.answerStatus,
       citations: res.citations || [],
       sources: res.sources || [],
+      pendingAction: res.pendingAction || null,
     });
   }
 

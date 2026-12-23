@@ -9,6 +9,15 @@ Content-Type: application/json
 
 { "username": "dev1", "password": "123456" }
 
+### Phòng ban cho form đăng ký (không cần token)
+GET {{eoffice}}/auth/departments
+
+### Đăng ký tài khoản mới (vai trò luôn là Employee)
+POST {{eoffice}}/auth/register
+Content-Type: application/json
+
+{ "username": "nhanvien.moi", "password": "matkhau123", "full_name": "Nguyễn Minh Anh", "email": "nhanvien.moi@bank.local", "dept_id": 1 }
+
 ### Health (không cần token)
 GET {{eoffice}}/api/health
 

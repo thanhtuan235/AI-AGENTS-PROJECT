@@ -1,0 +1,37 @@
+<header class="page-header">
+  <h1>Cấu hình AI & Nhật ký hệ thống</h1>
+  <button mat-flat-button color="primary" type="button" disabled><mat-icon>save</mat-icon> Lưu cấu hình AI</button>
+</header>
+<div class="page-body">
+  <div class="draft-note"><mat-icon>construction</mat-icon> Đang hiển thị giá trị mẫu, chưa đọc cấu hình đang chạy. Chức năng này sẽ được bổ sung sau.</div>
+
+  <div class="grid">
+    <section class="panel" *ngFor="let service of services"><small>{{ service.label }}</small><strong>{{ service.value }}</strong></section>
+  </div>
+
+  <div class="grid wide">
+    <section class="panel">
+      <h2>Chỉ thị hệ thống</h2>
+      <textarea rows="6" disabled aria-label="Chỉ thị hệ thống">Chưa nối với cấu hình prompt.</textarea>
+    </section>
+    <section class="panel">
+      <h2>Tham số tìm kiếm</h2>
+      <div class="fields">
+        <label *ngFor="let parameter of parameters">{{ parameter.label }}<input disabled [value]="parameter.value"></label>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Bật/tắt công cụ</h2>
+      <div class="row" *ngFor="let tool of tools">
+        <span><code>{{ tool.name }}</code><small>{{ tool.description }}</small></span>
+        <input type="checkbox" disabled [checked]="tool.enabled" [attr.aria-label]="tool.name">
+      </div>
+    </section>
+    <section class="panel">
+      <h2>View được phép truy vấn</h2>
+      <div class="row" *ngFor="let view of views"><code>{{ view }}</code></div>
+    </section>
+  </div>
+
+  <section class="panel"><h2>Nhật ký truy cập</h2><div class="empty">Chưa có dữ liệu</div></section>
+</div>

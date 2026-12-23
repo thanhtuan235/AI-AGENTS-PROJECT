@@ -21,4 +21,31 @@ export interface LoginData {
   user: { id: number; name: string; role: string; dept_id: number };
 }
 
+/** POST /auth/register – vai trò do server gán (Employee). */
+export interface RegisterRequest {
+  username: string;
+  password: string;
+  full_name: string;
+  email: string;
+  dept_id: number;
+}
+
+export interface RegisteredUser {
+  id: number;
+  username: string;
+  name: string;
+  email: string;
+  role: string;
+  dept_id: number;
+  dept_name: string;
+}
+
+export interface Department {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export const ADMIN_MENU_ROLES = ['Admin'];
+
 export type LoginResponse = ApiEnvelope<LoginData>;

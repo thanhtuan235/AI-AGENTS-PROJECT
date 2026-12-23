@@ -83,7 +83,8 @@ mat-form-field {
   }
 }
 
-.login-error {
+.login-error,
+.login-success {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -102,12 +103,34 @@ mat-form-field {
   }
 }
 
+.login-success {
+  margin-bottom: 16px;
+  border-color: #bfe3cc;
+  background: #f0faf4;
+  color: #1d6b41;
+}
+
+.link-button {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #244a83;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .login-button {
   height: 44px;
+  line-height: 42px;
   margin-top: 4px;
   border-radius: 3px !important;
   font-size: 14px;
   font-weight: 600;
+}
+
+a.login-button {
+  color: #244a83;
 }
 
 .seed-hint {

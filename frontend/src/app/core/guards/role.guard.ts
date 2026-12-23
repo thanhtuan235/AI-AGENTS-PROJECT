@@ -10,9 +10,9 @@ export class RoleGuard implements CanActivate {
   ) {}
 
   canActivate(route: ActivatedRouteSnapshot): boolean | UrlTree {
-    const expectedRole = route.data.role;
-    return this.authService.getUser() &&
-      this.authService.getUser().role === expectedRole
+    const roles: string[] = route.data.roles || [];
+    const user = this.authService.getUser();
+    return !!user && roles.indexOf(user.role) !== -1
       ? true
       : this.router.createUrlTree(['/chat']);
   }

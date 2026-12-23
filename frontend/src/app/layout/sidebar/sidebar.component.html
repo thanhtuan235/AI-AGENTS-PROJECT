@@ -1,0 +1,41 @@
+<aside class="sidebar">
+  <a class="brand" routerLink="/chat">
+    <span class="brand-mark"><mat-icon>account_balance</mat-icon></span>
+    <span class="text"><strong>eOffice Chatbot</strong><small>Trợ lý Hành chính</small></span>
+  </a>
+
+  <nav class="menu" *ngIf="showMenu" aria-label="Chức năng quản trị">
+    <a *ngFor="let item of menu" class="item" routerLinkActive="active"
+       [routerLink]="item.path" [attr.aria-label]="item.label">
+      <mat-icon>{{ item.icon }}</mat-icon>
+      <span class="text">{{ item.label }}</span>
+    </a>
+  </nav>
+
+  <button type="button" class="new-chat" (click)="newChat.emit()" [disabled]="busy" aria-label="Phiên mới">
+    <mat-icon>add</mat-icon>
+    <span class="text">Phiên mới</span>
+  </button>
+
+  <h3 class="heading">Các phiên gần đây</h3>
+  <div class="sessions">
+    <div class="note" *ngIf="loading">Đang tải phiên…</div>
+    <div class="note" *ngIf="!loading && failed">Không thể tải danh sách phiên.</div>
+    <div class="note" *ngIf="!loading && !failed && !sessions.length">Chưa có phiên trò chuyện</div>
+    <button *ngFor="let session of sessions" type="button" class="item"
+            [class.active]="session.session_id === currentSessionId"
+            [disabled]="busy" [title]="session.title"
+            (click)="openSession.emit(session)">
+      <mat-icon>chat_bubble_outline</mat-icon>
+      <span class="text">{{ session.title }}</span>
+    </button>
+  </div>
+
+  <div class="account" *ngIf="user">
+    <span class="avatar">{{ initials }}</span>
+    <span class="text"><strong>{{ user.name }}</strong><small>{{ roleLabel }}</small></span>
+    <button type="button" class="logout" (click)="logout()" matTooltip="Đăng xuất" aria-label="Đăng xuất">
+      <mat-icon>logout</mat-icon>
+    </button>
+  </div>
+</aside>

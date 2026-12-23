@@ -15,6 +15,12 @@ export interface ApiEnvelope<T> {
   error: ApiError | null;
 }
 
+/**
+ * Gắn header này khi component tự hiển thị lỗi (vd. khung chat) -> ErrorInterceptor không bật snackbar.
+ * Header bị gỡ trước khi gửi đi. 401 vẫn luôn đưa về /login.
+ */
+export const SKIP_ERROR_SNACKBAR = 'X-Skip-Error-Snackbar';
+
 /** Lấy thông báo lỗi người dùng đọc được từ HttpErrorResponse (cả 3 service dùng chung định dạng). */
 export function apiErrorMessage(error: HttpErrorResponse | null | undefined, fallback: string): string {
   if (!error) {

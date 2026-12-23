@@ -33,7 +33,20 @@ export interface ChatHistoryMessage {
   answerStatus?: string | null;
   citations?: ChatCitation[];
   sources?: ChatSource[];
+  pendingAction?: PendingAction | null;
   created_at?: string;
+}
+
+/**
+ * Thao tác ghi chờ người dùng xác nhận (HITL, giai đoạn sau).
+ * TẠM THỜI: chưa có trong hợp đồng API, chỉnh lại khi AI Service trả pendingAction.
+ */
+export interface PendingAction {
+  title: string;
+  statusLabel: string;
+  fields: { label: string; value: string }[];
+  confirmLabel: string;
+  rejectLabel: string;
 }
 
 /** POST {aiUrl}/chat – A1, response bọc envelope. */
@@ -54,6 +67,7 @@ export interface ChatApiResponse {
   answerStatus?: string | null;
   citations?: ChatCitation[];
   latencyMs?: number;
+  pendingAction?: PendingAction | null;
   sources?: ChatSource[];
   trace_id?: string | null;
 }

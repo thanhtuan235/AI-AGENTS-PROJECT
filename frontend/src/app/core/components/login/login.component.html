@@ -6,6 +6,11 @@
       <p>Đăng nhập hệ thống hỗ trợ hành chính</p>
     </div>
 
+    <div class="login-success" *ngIf="registeredUsername && !errorMessage" role="status">
+      <mat-icon>check_circle_outline</mat-icon>
+      <span>Đăng ký thành công. Vui lòng nhập mật khẩu để đăng nhập.</span>
+    </div>
+
     <form [formGroup]="form" (ngSubmit)="submit()">
       <mat-form-field appearance="outline">
         <mat-label>Tên đăng nhập</mat-label>
@@ -40,10 +45,8 @@
               type="submit" [disabled]="submitting">
         {{ submitting ? 'Đang đăng nhập...' : 'Đăng nhập' }}
       </button>
+      <a class="login-button" mat-stroked-button color="primary" routerLink="/register">Đăng ký</a>
     </form>
 
-    <div class="seed-hint">
-      Tài khoản mẫu: <b>hr1</b>, <b>truongphong.it</b>, <b>dev1</b> — mật khẩu: <b>123456</b>
-    </div>
   </mat-card>
 </div>

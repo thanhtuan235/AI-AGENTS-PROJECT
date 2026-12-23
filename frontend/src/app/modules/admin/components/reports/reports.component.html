@@ -1,0 +1,10 @@
+<header class="page-header"><h1>Dashboard & Báo cáo</h1></header>
+<div class="page-body">
+  <div class="draft-note"><mat-icon>construction</mat-icon> Chưa nối dữ liệu. Chức năng này sẽ được bổ sung sau.</div>
+  <div class="grid">
+    <section class="panel" *ngFor="let metric of metrics"><small>{{ metric }}</small><strong>Chưa có</strong></section>
+  </div>
+  <div class="grid wide">
+    <section class="panel" *ngFor="let panel of panels"><h2>{{ panel }}</h2><div class="empty">Chưa có dữ liệu</div></section>
+  </div>
+</div>
