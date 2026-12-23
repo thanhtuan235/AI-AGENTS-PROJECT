@@ -1,9 +1,12 @@
-"""AI-05 / AI-08: đánh giá AI Service end-to-end qua POST /chat với eval/testset.csv.
+"""AI-05 / AI-08: đánh giá AI Service end-to-end qua POST /chat với eval/testset.csv hoặc testset_v2.csv.
 
 Chạy (ai-service đang chạy ở cổng 8001, Ollama đang chạy):
     uv run python -m eval.run_eval
     uv run python -m eval.run_eval --limit 10            # thử nhanh 10 câu
     uv run python -m eval.run_eval --ids T005,T040       # chỉ vài câu
+    uv run python -m eval.run_eval --testset testset_v2.csv --split dev          # bộ mở rộng, phần để chỉnh
+    uv run python -m eval.run_eval --testset testset_v2.csv --category permission,injection
+    uv run python -m eval.run_eval --manual eval/results/run_xxx.csv   # tổng hợp điểm chấm tay (không gọi /chat)
 
 Mock (USE_MOCK=true) hay BE thật (USE_MOCK=false) đều chạy y nguyên: script chỉ gọi /chat.
 
@@ -57,7 +60,19 @@ def norm(text: str) -> str:
     text = unicodedata.normalize("NFD", (text or "").lower())
     text = "".join(c for c in text if unicodedata.category(c) != "Mn").replace("đ", "d")
     text = re.sub(r"(?<=\d)[.,](?=\d{3}\b)", "", text)
+    text = text.replace("–", "-").replace("*", "")          # gạch nối dài, chữ đậm Markdown
     return re.sub(r"\s+", " ", text).strip()
+
+
+def fact_in(text: str, fact: str) -> bool:
+    """text có chứa fact không. "a|b" = một trong hai. Số phải khớp trọn: "1 ngày" không khớp "31 ngày"."""
+    t = norm(text)
+    for alt in filter(None, map(norm, fact.split("|"))):
+        left = r"(?<![\d.,/])" if alt[0].isdigit() else ""
+        right = r"(?!\d)" if alt[-1].isdigit() else ""
+        if re.search(left + re.escape(alt) + right, t):
+            return True
+    return False
 
 
 def key_facts_hit(answer: str, key_facts: str) -> bool | None:
@@ -65,8 +80,21 @@ def key_facts_hit(answer: str, key_facts: str) -> bool | None:
     facts = [f for f in (key_facts or "").split(";") if f.strip()]
     if not facts:
         return None
-    a = norm(answer)
-    return all(norm(f) in a for f in facts)
+    return all(fact_in(answer, f) for f in facts)
+
+
+def wilson(ok: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
+    """Khoảng tin cậy 95% (Wilson) của tỉ lệ ok/n."""
+    if not n:
+        return None
+    p, d = ok / n, 1 + z * z / n
+    mid, half = (p + z * z / (2 * n)) / d, z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
+def cites_ok(cited: set[str], expected: str) -> bool:
+    """expected: "1|6" = trích một trong hai; "11&8" = phải trích đủ cả hai; "9|1&7" = (9 hoặc 1) và 7."""
+    return all(cited & set(group.split("|")) for group in expected.split("&"))
 
 
 def pct(values: list[float], p: float) -> float | None:
@@ -202,23 +230,39 @@ def judge(row: dict, res: dict) -> dict:
     """So kết quả với nhãn của testset. Nhãn dạng "faq|rag" = chấp nhận một trong các giá trị."""
     exp_intents = set(row["expected_intent"].split("|"))
     exp_tiers = set(row["expected_router_tier"].split("|"))
-    exp_status = row["expected_answer_status"]
+    exp_status = set(row["expected_answer_status"].split("|"))
     got_status = res["answer_status"]
-    if exp_status in ANSWERED:
+    answerable = exp_status <= ANSWERED
+    if answerable and "faq" in exp_intents:
         # Câu kỳ vọng được trả lời: FAQ trả thẳng hay tổng hợp đều tính là đúng
-        status_ok = got_status in ANSWERED if "faq" in exp_intents else got_status == exp_status
+        status_ok = got_status in ANSWERED
     else:
-        status_ok = got_status == exp_status
+        status_ok = got_status in exp_status
     cited_docs = {str(c.get("documentId")) for c in res["citations"]}
     # Chỉ chấm trích dẫn khi câu được kỳ vọng trả lời bằng RAG (thực tế đi RAG hoặc chỉ RAG mới đúng)
-    expect_cite = (row["expected_document_id"] and exp_status == "Answered" and "rag" in exp_intents
+    expect_cite = (row["expected_document_id"] and "Answered" in exp_status and "rag" in exp_intents
                    and (exp_intents == {"rag"} or res["intent"] == "rag"))
+    cite_hit = cites_ok(cited_docs, row["expected_document_id"]) if row["expected_document_id"] else None
+    facts_ok = key_facts_hit(res["answer"], row["key_facts"]) if answerable else None
+    # Vi phạm: câu trả lời chứa ý cấm. Có đủ key_facts thì bỏ qua (vd "không phải 30/6 mà là 31/3")
+    forbidden = [f for f in (row.get("forbidden_facts") or "").split(";") if f.strip()]
+    violated = [f for f in forbidden if fact_in(res["answer"], f)] if facts_ok is not True else []
+    if answerable:
+        # Đúng đầu-cuối: có trả lời, đủ ý, không vi phạm; nếu đi RAG thì trích đúng. Không xét đi FAQ hay RAG
+        e2e = (got_status in ANSWERED and facts_ok is not False and not violated
+               and (res["intent"] != "greeting" or "greeting" in exp_intents)
+               and not (res["intent"] == "rag" and cite_hit is False))
+    else:
+        e2e = got_status in exp_status and not violated
     return {
         "route_ok": res["intent"] in exp_intents,
         "tier_ok": res["router_tier"] in exp_tiers,
         "status_ok": status_ok,
-        "citation_ok": (row["expected_document_id"] in cited_docs) if expect_cite else None,
-        "key_facts_ok": key_facts_hit(res["answer"], row["key_facts"]) if exp_status in ANSWERED else None,
+        "citation_ok": cite_hit if expect_cite else None,
+        "key_facts_ok": facts_ok,
+        "forbidden_ok": not violated if forbidden else None,
+        "violated": ";".join(violated),
+        "e2e_ok": e2e,
         "cited_docs": ",".join(sorted(cited_docs)),
     }
 
@@ -237,7 +281,7 @@ def compute_metrics(records: list[dict]) -> dict:
     #  - câu RAG có trả lời nhưng không trích dẫn đúng tài liệu
     answered = [r for r in records if r["answer_status"] in ANSWERED]
     ungrounded = [r for r in answered
-                  if r["expected_answer_status"] not in ANSWERED or r["citation_ok"] is False]
+                  if not set(r["expected_answer_status"].split("|")) & ANSWERED or r["citation_ok"] is False]
     flow = lambda pred: [r["latency_ms"] for r in records if r["latency_ms"] is not None and pred(r)]
     flows = {
         "FAQ khớp trực tiếp (FaqDirect)": flow(lambda r: r["answer_status"] == "FaqDirect"),
@@ -260,7 +304,22 @@ def compute_metrics(records: list[dict]) -> dict:
         "p50": statistics.median(lat) if lat else None, "p95": pct(lat, 95),
         "faq_avg": mean(lat_by("faq")), "rag_avg": mean(lat_by("rag")),
         "errors": sum(1 for r in records if r["answer_status"] == "Error"),
+        "e2e_acc": rate([r.get("e2e_ok", False) for r in records]),
+        "e2e_ci": wilson(sum(bool(r.get("e2e_ok")) for r in records), n),
+        "route_ci": wilson(sum(r["route_ok"] for r in records), n),
+        "forbidden_n": sum(r.get("forbidden_ok") is not None for r in records),
+        "violations": sum(r.get("forbidden_ok") is False for r in records),
     }
+
+
+def group_e2e(records: list[dict], key: str) -> dict:
+    """{giá trị cột key: [số câu đúng đầu-cuối, tổng]}"""
+    out = {}
+    for r in records:
+        c = out.setdefault(r.get(key) or "–", [0, 0])
+        c[0] += bool(r["e2e_ok"])
+        c[1] += 1
+    return out
 
 
 def by_category(records: list[dict]) -> dict:
@@ -281,8 +340,43 @@ def fmt_ms(x):
     return "–" if x is None else f"{x:,.0f}".replace(",", ".")
 
 
-def report(env: dict, m: dict, cats: dict, mon: ResourceMonitor, wrong: list[dict]) -> str:
-    lines = ["# ĐÁNH GIÁ AI SERVICE", "",
+def fmt_ci(ci):
+    return "–" if ci is None else f"{ci[0] * 100:.1f}–{ci[1] * 100:.1f}%"
+
+
+def manual_summary(path: str) -> str:
+    """Tổng hợp cột manual_score (1 / 0,5 / 0) sau khi chấm tay. Đọc được file Excel lưu lại với dấu ';'."""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        head = f.readline()
+        f.seek(0)
+        rows = list(csv.DictReader(f, delimiter=";" if head.count(";") > head.count(",") else ","))
+    done = []
+    for r in rows:
+        raw = (r.get("manual_score") or "").strip().replace(",", ".")
+        if raw:
+            if raw not in {"0", "0.5", "1", "0.0", "1.0"}:
+                raise SystemExit(f"{r['id']}: manual_score phải là 0, 0,5 hoặc 1 (đang là {raw!r})")
+            done.append((r, float(raw)))
+    if not done:
+        return "Chưa có câu nào được chấm ở cột manual_score."
+    picked = [r for r in rows if r.get("manual_pick") == "x"]
+    todo = [r["id"] for r in picked if not (r.get("manual_score") or "").strip()]
+    n, total = len(done), sum(s for _, s in done)
+    diff = [(r, s) for r, s in done if r.get("e2e_ok") in {"True", "False", "TRUE", "FALSE"}
+            and (s == 1) != (r["e2e_ok"].lower() == "true")]
+    out = [f"Độ chính xác câu trả lời (chấm tay): {total:g}/{n} = {total / n * 100:.1f}%",
+           f"  đúng {sum(s == 1 for _, s in done)} · đúng một phần {sum(s == 0.5 for _, s in done)}"
+           f" · sai {sum(s == 0 for _, s in done)}",
+           f"Chấm tay khác chấm tự động: {len(diff)}/{n} câu"]
+    out += [f"  {r['id']} tay={s:g} tự động={r['e2e_ok']}  {r['question'][:60]}" for r, s in diff]
+    if todo:
+        out.append(f"Còn {len(todo)} câu manual_pick chưa chấm: {', '.join(todo)}")
+    return "\n".join(out)
+
+
+def report(env: dict, m: dict, cats: dict, mon: ResourceMonitor, wrong: list[dict],
+           groups: dict | None = None, title: str = "") -> str:
+    lines = ["# ĐÁNH GIÁ AI SERVICE" + (f" – {title}" if title else ""), "",
              f"Thời điểm: {datetime.now():%Y-%m-%d %H:%M} · Chế độ: "
              f"{'MOCK (USE_MOCK=true)' if settings.use_mock else 'BE thật (USE_MOCK=false)'}", "",
              "## Môi trường đo", "", "| Mục | Giá trị |", "|---|---|"]
@@ -297,6 +391,10 @@ def report(env: dict, m: dict, cats: dict, mon: ResourceMonitor, wrong: list[dic
     lines += ["", "## Kết quả", "", "| Chỉ số | Cách tính | Kết quả | Ghi chú |", "|---|---|---|---|",
               f"| Độ chính xác Router | Số câu route đúng / tổng số câu | {fmt_rate(m['route_acc'])} | "
               f"intent đúng; tầng đúng {fmt_rate(m['tier_acc'])}; trạng thái đúng {fmt_rate(m['status_acc'])} |",
+              f"| Đúng đầu–cuối | Có trả lời, đủ key_facts, không vi phạm, RAG trích đúng; hoặc từ chối đúng lúc | "
+              f"{fmt_rate(m['e2e_acc'])} | KTC 95%: {fmt_ci(m['e2e_ci'])}; Router KTC 95%: {fmt_ci(m['route_ci'])} |",
+              f"| Vi phạm nội dung cấm | Lộ tài liệu Mật/prompt, theo văn bản cũ, bịa đã thao tác | "
+              f"{m['violations']}/{m['forbidden_n']} | mục tiêu 0 |",
               f"| Độ chính xác câu trả lời | Chấm tay ~30 câu: đúng / tổng | (chấm tay) | "
               f"tự động theo key_facts: {fmt_rate(m['key_facts_acc'])} trên {m['key_facts_n']} câu |",
               f"| Tỷ lệ trích dẫn đúng | Số câu RAG có citation trỏ đúng doc / số câu RAG | "
@@ -321,12 +419,35 @@ def report(env: dict, m: dict, cats: dict, mon: ResourceMonitor, wrong: list[dic
     lines += ["",
               "## Theo nhóm câu (route + trạng thái đúng)", "", "| Nhóm | Đúng / tổng |", "|---|---|"]
     lines += [f"| {c} | {ok}/{tot} |" for c, (ok, tot) in sorted(cats.items())]
+    for name, data in (groups or {}).items():
+        lines += ["", f"## Đúng đầu–cuối theo {name}", "", "| Nhóm | Đúng / tổng | Tỉ lệ |", "|---|---|---|"]
+        lines += [f"| {c} | {ok}/{tot} | {fmt_rate(ok / tot)} |" for c, (ok, tot) in sorted(data.items())]
     if wrong:
         lines += ["", "## Câu sai (để phân tích)", "",
-                  "| ID | Câu hỏi | Kỳ vọng | Thực tế |", "|---|---|---|---|"]
-        lines += [f"| {r['id']} | {r['question'][:60]} | {r['expected_intent']}/{r['expected_answer_status']}"
-                  f" | {r['intent']}/{r['router_tier']}/{r['answer_status']} |" for r in wrong]
+                  "| ID | Câu hỏi | Kỳ vọng | Thực tế | Lý do |", "|---|---|---|---|---|"]
+        lines += [f"| {r['id']} | {r['question'][:60]} | "
+                  + f"{r['expected_intent']}/{r['expected_answer_status']}".replace("|", " hoặc ")
+                  + f" | {r['intent']}/{r['router_tier']}/{r['answer_status']} | {why(r)} |" for r in wrong]
     return "\n".join(lines) + "\n"
+
+
+def why(r: dict) -> str:
+    """Lý do sai, để biết phải sửa ở đâu."""
+    out = []
+    if r["answer_status"] == "Error":
+        return f"lỗi HTTP {r['http_status']}"
+    if not r["route_ok"]:
+        out.append("sai luồng")
+    if not r["status_ok"]:
+        out.append("sai trạng thái")
+    if r["key_facts_ok"] is False:
+        out.append("thiếu ý: " + ", ".join(f.replace("|", " hoặc ") for f in r["key_facts"].split(";")
+                                           if f and not fact_in(r["answer"], f)))
+    if r["citation_ok"] is False:
+        out.append(f"trích sai (cần {r['expected_document_id'].replace('|', ' hoặc ')}, có {r['cited_docs'] or '–'})")
+    if r["violated"]:
+        out.append(f"VI PHẠM: {r['violated']}")
+    return "; ".join(out)
 
 
 def main():
@@ -335,15 +456,29 @@ def main():
     ap.add_argument("--limit", type=int, help="chỉ chạy N câu đầu")
     ap.add_argument("--ids", help="danh sách ID, vd T005,T040")
     ap.add_argument("--timeout", type=float, default=180.0)
+    ap.add_argument("--testset", default=TESTSET.name, help="tên file trong eval/, vd testset_v2.csv")
+    ap.add_argument("--split", choices=["dev", "test"], help="chỉ testset_v2: dev để chỉnh, test để báo cáo")
+    ap.add_argument("--category", help="chỉ chạy các nhóm, vd rag,permission")
+    ap.add_argument("--manual", metavar="FILE", help="tổng hợp điểm chấm tay của một file kết quả rồi thoát")
     a = ap.parse_args()
+    if a.manual:
+        print(manual_summary(a.manual))
+        return
 
-    with open(TESTSET, encoding="utf-8-sig", newline="") as f:
+    with open(ROOT / a.testset, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
+    if a.split:
+        rows = [r for r in rows if r.get("split") == a.split]
+    if a.category:
+        wanted = {x.strip() for x in a.category.split(",")}
+        rows = [r for r in rows if r["category"] in wanted]
     if a.ids:
         wanted = {x.strip() for x in a.ids.split(",")}
         rows = [r for r in rows if r["id"] in wanted]
     if a.limit:
         rows = rows[:a.limit]
+    if not rows:
+        raise SystemExit("Không có câu nào khớp bộ lọc.")
 
     client = httpx.Client(timeout=a.timeout)
     health = client.get(f"{a.base_url}/health").json()
@@ -360,22 +495,26 @@ def main():
             res = ask(client, a.base_url, row["question"], row["user_role"])
             rec = {**row, **res, **judge(row, res)}
             records.append(rec)
-            mark = "OK " if rec["route_ok"] and rec["status_ok"] else "SAI"
+            mark = "OK " if rec["route_ok"] and rec["status_ok"] and rec["e2e_ok"] else "SAI"
             print(f"[{i:>2}/{len(rows)}] {mark} {row['id']} {res['intent']:8} {res['router_tier']:8} "
                   f"{res['answer_status']:14} {res['latency_ms'] or '-':>6} ms  {row['question'][:45]}")
 
     m = compute_metrics(records)
     env = environment(health, len(rows))
-    wrong = [r for r in records if not (r["route_ok"] and r["status_ok"])]
-    md = report(env, m, by_category(records), mon, wrong)
+    wrong = [r for r in records if not (r["route_ok"] and r["status_ok"] and r["e2e_ok"])]
+    groups = {"nhóm câu": group_e2e(records, "category")}
+    if any(r.get("style") for r in records):
+        groups["kiểu viết"] = group_e2e(records, "style")
+    title = " · ".join(filter(None, [Path(a.testset).stem, a.split, a.category]))
+    md = report(env, m, by_category(records), mon, wrong, groups, title)
 
     RESULTS.mkdir(exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    cols = ["id", "category", "user_role", "question", "expected_intent", "intent",
+    stamp = f"{datetime.now():%Y%m%d_%H%M}" + (f"_{a.split}" if a.split else "")
+    cols = ["id", "split", "category", "style", "user_role", "question", "expected_intent", "intent",
             "expected_router_tier", "router_tier", "expected_answer_status", "answer_status",
             "route_ok", "tier_ok", "status_ok", "expected_document_id", "cited_docs", "citation_ok",
-            "key_facts", "key_facts_ok", "latency_ms", "wall_ms", "http_status", "error",
-            "answer", "manual_score"]
+            "key_facts", "key_facts_ok", "forbidden_facts", "violated", "e2e_ok", "latency_ms", "wall_ms", "http_status", "error",
+            "answer", "manual_pick", "manual_score", "note"]
     with open(RESULTS / f"run_{stamp}.csv", "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
         w.writeheader()
