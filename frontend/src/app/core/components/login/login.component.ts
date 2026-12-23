@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { apiErrorMessage } from '../../models/api.models';
@@ -18,12 +18,19 @@ export class LoginComponent {
   submitting = false;
   hidePassword = true;
   errorMessage = '';
+  /** Vừa đăng ký xong: điền sẵn tên đăng nhập và báo thành công. */
+  readonly registeredUsername = this.route.snapshot.queryParamMap.get('registered');
 
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
-    private readonly router: Router
-  ) {}
+    private readonly router: Router,
+    private readonly route: ActivatedRoute
+  ) {
+    if (this.registeredUsername) {
+      this.form.patchValue({ username: this.registeredUsername });
+    }
+  }
 
   submit(): void {
     if (this.form.invalid) {

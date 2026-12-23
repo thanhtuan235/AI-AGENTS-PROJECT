@@ -1,5 +1,4 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ChatApiService } from '../../services/chat-api.service';
@@ -9,19 +8,27 @@ import { ChatContainerComponent } from './chat-container.component';
 describe('ChatContainerComponent', () => {
   let component: ChatContainerComponent;
   let authService: jasmine.SpyObj<AuthService>;
-  let router: jasmine.SpyObj<Router>;
   let chatApi: jasmine.SpyObj<ChatApiService>;
   let sessionApi: jasmine.SpyObj<SessionApiService>;
 
   beforeEach(() => {
     localStorage.clear();
-    authService = jasmine.createSpyObj('AuthService', ['getUser', 'logout']);
-    router = jasmine.createSpyObj('Router', ['navigate']);
+    authService = jasmine.createSpyObj('AuthService', ['getUser']);
     chatApi = jasmine.createSpyObj('ChatApiService', ['send']);
     sessionApi = jasmine.createSpyObj('SessionApiService', ['list', 'getMessages']);
     authService.getUser.and.returnValue(null);
 
-    component = new ChatContainerComponent(authService, router, chatApi, sessionApi);
+    component = new ChatContainerComponent(authService, chatApi, sessionApi);
+  });
+
+  it('opens an empty chat instead of the latest session when asked for a new one', () => {
+    localStorage.setItem('chat_session_id:anon', 'new');
+    sessionApi.list.and.returnValue(of([{ session_id: 3, title: 'Nghỉ phép', updated_at: '' }]));
+
+    component.loadSessions();
+
+    expect(component.currentSessionId).toBeNull();
+    expect(sessionApi.getMessages).not.toHaveBeenCalled();
   });
 
   it('retains citations and answer status when a session history is opened', () => {

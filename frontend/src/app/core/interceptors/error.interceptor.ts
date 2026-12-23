@@ -11,13 +11,9 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { Observable, throwError } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { AuthService, LOGIN_URL } from '../services/auth.service';
-import { apiErrorMessage } from '../models/api.models';
+import { apiErrorMessage, SKIP_ERROR_SNACKBAR } from '../models/api.models';
 
-/**
- * Gắn header này khi component tự hiển thị lỗi (vd. khung chat) -> interceptor không bật snackbar.
- * Header bị gỡ trước khi gửi đi. 401 vẫn luôn đưa về /login.
- */
-export const SKIP_ERROR_SNACKBAR = 'X-Skip-Error-Snackbar';
+export { SKIP_ERROR_SNACKBAR };
 
 /**
  * 401 -> đăng xuất + về /login. Lỗi khác: hiện error.message (định dạng chung) bằng snackbar.

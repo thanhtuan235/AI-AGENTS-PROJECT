@@ -1,59 +1,31 @@
-<div class="admin-kb-container">
-  <div class="header">
-    <h2>📚 KHO TRI THỨC HÀNH CHÍNH (RAG KNOWLEDGE BASE)</h2>
-    <button class="btn-upload">+ Tải lên tài liệu mới (PDF/DOCX)</button>
+<header class="page-header">
+  <h1>Quản lý Kho tri thức</h1>
+  <button mat-flat-button color="primary" type="button" disabled><mat-icon>sync</mat-icon> Đồng bộ từ eOffice</button>
+</header>
+<div class="page-body">
+  <div class="draft-note"><mat-icon>construction</mat-icon> Đang dùng dữ liệu mẫu. Chức năng này sẽ được bổ sung sau.</div>
+
+  <div class="fields">
+    <label>Tìm kiếm trong Kho tri thức<input type="search" placeholder="Tên quy định, mã văn bản..." disabled></label>
+    <label>Nhóm nghiệp vụ<select disabled><option>Tất cả chủ đề</option></select></label>
+    <label>Phân quyền truy cập<select disabled><option>Tất cả cấp quyền</option></select></label>
   </div>
 
-  <div class="filter-bar">
-    <input type="text" placeholder="🔍 Tìm kiếm file/quy định..." />
-    <select>
-      <option value="">-- Tất cả phòng ban --</option>
-      <option value="HR">Phòng Nhân sự</option>
-      <option value="IT">Phòng Công nghệ</option>
-      <option value="ADMIN">Phòng Hành chính Tổng hợp</option>
-    </select>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Mã văn bản</th><th>Tên tài liệu và đơn vị ban hành</th><th>Phiên bản</th><th>Ngày hiệu lực</th><th>Phân quyền</th><th>Trạng thái</th></tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let document of documents">
+          <td><code>{{ document.code }}</code></td>
+          <td><strong>{{ document.title }}</strong><small>Phòng Nhân sự - Hành chính</small></td>
+          <td>{{ document.version }}</td>
+          <td>{{ document.effective }}</td>
+          <td>{{ document.access }}</td>
+          <td><span class="badge" [ngClass]="document.badge">{{ document.status }}</span></td>
+        </tr>
+      </tbody>
+    </table>
   </div>
-
-  <table class="kb-table">
-    <thead>
-      <tr>
-        <th>Tên tài liệu</th>
-        <th>Mã văn bản</th>
-        <th>Ngày hiệu lực</th>
-        <th>Trạng thái RAG</th>
-        <th>Thao tác</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>📄 Quy định công tác phí 2024</td>
-        <td>QD-2024-NH/01</td>
-        <td>01/01/2024</td>
-        <td><span class="badge success">Indexed (120 chunks)</span></td>
-        <td>
-          <button class="btn-action">Sửa</button>
-          <button class="btn-action danger">Xóa</button>
-        </td>
-      </tr>
-      <tr>
-        <td>📄 Hướng dẫn cấp phát thiết bị IT</td>
-        <td>HD-2023-IT/05</td>
-        <td>15/05/2023</td>
-        <td><span class="badge success">Indexed (45 chunks)</span></td>
-        <td>
-          <button class="btn-action">Sửa</button>
-          <button class="btn-action danger">Xóa</button>
-        </td>
-      </tr>
-      <tr>
-        <td>📄 Quy trình duyệt nghỉ phép Online</td>
-        <td>QT-2024-NS/02</td>
-        <td>10/02/2024</td>
-        <td><span class="badge warning">Processing...</span></td>
-        <td>
-          <button class="btn-action">Thử lại</button>
-        </td>
-      </tr>
-    </tbody>
-  </table>
 </div>

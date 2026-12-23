@@ -1,12 +1,25 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, throwError } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
-import { AuthUser, LoginCredentials, LoginResponse } from '../models/auth.models';
+import {
+  AuthUser,
+  Department,
+  LoginCredentials,
+  LoginResponse,
+  RegisteredUser,
+  RegisterRequest,
+} from '../models/auth.models';
+import { ApiEnvelope, SKIP_ERROR_SNACKBAR } from '../models/api.models';
 
 export const TOKEN_KEY = 'token';
 export const LOGIN_URL = `${environment.eofficeUrl}/auth/login`;
+export const REGISTER_URL = `${environment.eofficeUrl}/auth/register`;
+export const DEPARTMENTS_URL = `${environment.eofficeUrl}/auth/departments`;
+
+// Form đăng ký tự hiển thị lỗi -> không bật snackbar trùng
+const SILENT = new HttpHeaders({ [SKIP_ERROR_SNACKBAR]: '1' });
 
 @Injectable()
 export class AuthService {
@@ -25,6 +38,19 @@ export class AuthService {
       tap((token) => sessionStorage.setItem(TOKEN_KEY, token)),
       map((token) => this.decodeToken(token))
     );
+  }
+
+  /** POST {eofficeUrl}/auth/register -> tạo tài khoản Employee; người dùng đăng nhập lại sau đó. */
+  register(request: RegisterRequest): Observable<RegisteredUser> {
+    return this.http
+      .post<ApiEnvelope<RegisteredUser>>(REGISTER_URL, request, { headers: SILENT })
+      .pipe(map((res) => res.data as RegisteredUser));
+  }
+
+  getDepartments(): Observable<Department[]> {
+    return this.http
+      .get<ApiEnvelope<Department[]>>(DEPARTMENTS_URL, { headers: SILENT })
+      .pipe(map((res) => res.data || []));
   }
 
   logout(): void {

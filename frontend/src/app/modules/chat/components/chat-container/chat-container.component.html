@@ -1,49 +1,18 @@
 <div class="chat-wrapper">
-  <aside class="session-sidebar">
-    <button mat-raised-button color="primary" type="button" (click)="newChat()" [disabled]="isSending">
-      <mat-icon>add</mat-icon>
-      Phiên mới
-    </button>
-    <h3 class="sidebar-heading">Các phiên gần đây</h3>
-    <div class="session-list">
-      <div class="sidebar-message" *ngIf="isLoadingSessions">Đang tải phiên…</div>
-      <div class="sidebar-message" *ngIf="!isLoadingSessions && sessionsLoadFailed">Không thể tải danh sách phiên.</div>
-      <div class="sidebar-message" *ngIf="!isLoadingSessions && !sessionsLoadFailed && !sessions.length">
-        Chưa có phiên trò chuyện
-      </div>
-      <button
-        *ngFor="let session of sessions"
-        type="button"
-        class="session-item"
-        [class.active]="session.session_id === currentSessionId"
-        [disabled]="isSending"
-        (click)="openSession(session)">
-        <mat-icon>chat_bubble_outline</mat-icon>
-        <span>{{ session.title }}</span>
-      </button>
-    </div>
-  </aside>
+  <app-sidebar
+    [sessions]="sessions"
+    [currentSessionId]="currentSessionId"
+    [loading]="isLoadingSessions"
+    [failed]="sessionsLoadFailed"
+    [busy]="isSending"
+    (newChat)="newChat()"
+    (openSession)="openSession($event)"></app-sidebar>
 
   <main class="chat-main">
     <div class="chat-header">
-      <div class="brand">
-        <mat-icon class="bot-icon">smart_toy</mat-icon>
-        <div>
-          <h2>Trợ lý Hành chính eOffice</h2>
-          <span class="status-online"><span class="dot"></span> Đang hoạt động</span>
-        </div>
-      </div>
-      <div class="user-profile">
-        <mat-icon>account_circle</mat-icon>
-        <span class="user-info" *ngIf="user">
-          <strong>{{ user.name }}</strong>
-          <small>{{ user.role }}</small>
-        </span>
-        <button mat-stroked-button type="button" (click)="logout()" aria-label="Đăng xuất">
-          <mat-icon>logout</mat-icon>
-          <span>Đăng xuất</span>
-        </button>
-      </div>
+      <span class="bot-icon"><mat-icon>smart_toy</mat-icon></span>
+      <h2>eOffice Chatbot</h2>
+      <span class="session-code">{{ currentSessionId ? 'Phiên làm việc: #' + currentSessionId : 'Phiên mới' }}</span>
     </div>
 
     <div class="chat-conversation">
@@ -53,25 +22,38 @@
       </div>
       <div
         class="chat-bubble"
-        [class.user]="chat.role === 'user' || chat.senderRole === 'user'"
-        [class.bot]="chat.role === 'assistant' || chat.senderRole === 'assistant'"
+        [class.user]="isUser(chat)"
+        [class.bot]="!isUser(chat)"
         *ngFor="let chat of messages">
-        <div class="avatar" *ngIf="chat.role === 'assistant' || chat.senderRole === 'assistant'">
-          <mat-icon>smart_toy</mat-icon>
-        </div>
         <div class="bubble-content">
           <div
             class="answer-status"
             [class.insufficient]="chat.answerStatus?.toLowerCase() === 'insufficient'"
             [class.refused]="chat.answerStatus?.toLowerCase() === 'refused'"
             [class.answer-error]="chat.answerStatus?.toLowerCase() === 'error'"
-            *ngIf="(chat.role === 'assistant' || chat.senderRole === 'assistant') && answerStatusMessage(chat.answerStatus)">
+            *ngIf="!isUser(chat) && answerStatusMessage(chat.answerStatus)">
             <mat-icon>
               {{ chat.answerStatus?.toLowerCase() === 'insufficient' ? 'info_outline' : 'error_outline' }}
             </mat-icon>
             <span>{{ answerStatusMessage(chat.answerStatus) }}</span>
           </div>
+          <div class="data-tag" *ngIf="chat.intent === 'text_to_sql'">
+            <mat-icon>table_chart</mat-icon> Tổng hợp số liệu eOffice
+          </div>
           <markdown [data]="chat.content"></markdown>
+          <section class="action-card" *ngIf="chat.pendingAction as action">
+            <div class="action-title">
+              <strong>{{ action.title }}</strong>
+              <span class="action-status">{{ action.statusLabel }}</span>
+            </div>
+            <dl>
+              <div *ngFor="let field of action.fields"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+            </dl>
+            <div class="action-buttons">
+              <button type="button" class="reject" (click)="onPendingAction()">{{ action.rejectLabel }}</button>
+              <button type="button" class="confirm" (click)="onPendingAction()">{{ action.confirmLabel }}</button>
+            </div>
+          </section>
           <section class="citations" *ngIf="chat.citations?.length" aria-label="Trích dẫn">
             <div class="citations-heading">
               <mat-icon>menu_book</mat-icon>
@@ -107,9 +89,6 @@
             </ng-container>
           </div>
         </div>
-        <div class="avatar" *ngIf="chat.role === 'user' || chat.senderRole === 'user'">
-          <mat-icon>person</mat-icon>
-        </div>
       </div>
       <div class="sending" *ngIf="isSending">
         <span class="typing-dots"><i></i><i></i><i></i></span>
@@ -122,7 +101,10 @@
     </div>
 
     <div class="chat-input-box">
-      <div class="chat-input-toolbar">
+      <span class="selected-document" *ngIf="selectedDocumentName" [title]="selectedDocumentName">
+        {{ selectedDocumentName }}
+      </span>
+      <div class="input-row">
         <input
           #documentPicker
           class="document-picker"
@@ -131,48 +113,41 @@
           (change)="onDocumentSelected($event)"
           aria-label="Chọn tài liệu PDF hoặc DOCX"/>
         <button
-          mat-stroked-button
+          mat-icon-button
           type="button"
-          class="document-button"
+          matTooltip="Chọn tài liệu"
+          aria-label="Chọn tài liệu"
           [disabled]="isSending || isLoadingHistory"
           (click)="documentPicker.click()">
           <mat-icon>attach_file</mat-icon>
-          <span>{{ selectedDocumentName ? 'Đổi tài liệu' : 'Chọn tài liệu' }}</span>
         </button>
-        <span class="selected-document" *ngIf="selectedDocumentName" [title]="selectedDocumentName">
-          {{ selectedDocumentName }}
-        </span>
-      </div>
-      <mat-form-field appearance="outline" class="input-field">
-        <mat-label>Nhập câu hỏi hành chính hoặc mã hồ sơ cần tra cứu...</mat-label>
         <input
-          matInput
+          class="message-input"
           [(ngModel)]="message"
           (keyup.enter)="sendMessage()"
-          placeholder="Nhập câu hỏi hành chính"
+          aria-label="Câu hỏi"
+          placeholder="Nhập câu hỏi hành chính hoặc mã hồ sơ cần tra cứu..."
           [disabled]="isSending || isLoadingHistory"/>
         <button
-                *ngIf="!isSending"
-                mat-icon-button
-                matSuffix
-                color="primary"
-                type="button"
-                aria-label="Gửi tin nhắn"
-                (click)="sendMessage()"
-                [disabled]="isSending || isLoadingHistory || !message.trim()">
+          *ngIf="!isSending"
+          mat-icon-button
+          color="primary"
+          type="button"
+          aria-label="Gửi tin nhắn"
+          (click)="sendMessage()"
+          [disabled]="isLoadingHistory || !message.trim()">
           <mat-icon>send</mat-icon>
         </button>
         <button
-                *ngIf="isSending"
-                mat-icon-button
-                matSuffix
-                color="warn"
-                type="button"
-                aria-label="Dừng phản hồi"
-                (click)="stopResponse()">
+          *ngIf="isSending"
+          mat-icon-button
+          color="warn"
+          type="button"
+          aria-label="Dừng phản hồi"
+          (click)="stopResponse()">
           <mat-icon>stop</mat-icon>
         </button>
-      </mat-form-field>
+      </div>
     </div>
   </main>
 </div>
